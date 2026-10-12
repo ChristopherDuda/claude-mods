@@ -1,0 +1,20 @@
+{
+  "name": "claude-mods",
+  "description": "Chris's Claude Code mods and plugins",
+  "owner": {
+    "name": "Chris Duda"
+  },
+  "plugins": [
+    {
+      "name": "opusplan",
+      "source": "./plugins/opusplan",
+      "description": "Opus while planning; asks before switching to Sonnet to execute. Works in the Desktop Code tab.",
+      "category": "models",
+      "tags": [
+        "mod",
+        "models",
+        "plan-mode"
+      ]
+    }
+  ]
+}
