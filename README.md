@@ -1,9 +1,6 @@
 # claude-mods
 
-A collection of Claude Code **mods and plugins**, published as a single plugin marketplace. Each mod lives in
-its own folder under `plugins/`. You install only the ones you want.
-
-> Replace `OWNER` in the commands below with the GitHub account that hosts this repository.
+A collection of Claude Code **mods and plugins**, published as a single plugin marketplace. Each mod lives in its own folder under `plugins/`. You install only the ones you want.
 
 ## Available mods
 
@@ -42,19 +39,19 @@ commands, but it shares settings with the terminal, so anything you install here
 ### One mod, one command (Claude Code 2.1.292 or later)
 
 ```bash
-claude plugin install <mod-name> --marketplace OWNER/claude-mods
+claude plugin install <mod-name> --marketplace ChristopherDuda/claude-mods
 ```
 
 For example:
 
 ```bash
-claude plugin install opusplan --marketplace OWNER/claude-mods
+claude plugin install opusplan --marketplace ChristopherDuda/claude-mods
 ```
 
 ### Add the marketplace once, then install any mod
 
 ```bash
-claude plugin marketplace add OWNER/claude-mods
+claude plugin marketplace add ChristopherDuda/claude-mods
 claude plugin install opusplan@claude-mods
 ```
 
@@ -79,7 +76,7 @@ Start a new session after installing, or run `/reload-plugins` in an open termin
 Use this if you have the repository on disk (a clone or a zip).
 
 ```bash
-git clone https://github.com/OWNER/claude-mods.git ~/claude-mods   # or unzip so the files land in ~/claude-mods
+git clone https://github.com/ChristopherDuda/claude-mods.git ~/claude-mods   # or unzip so the files land in ~/claude-mods
 claude plugin marketplace add ~/claude-mods
 claude plugin install opusplan@claude-mods
 claude plugin list
