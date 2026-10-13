@@ -85,7 +85,7 @@ test('/opusplan stay keeps Opus before any plan, and /opusplan says which model 
   const r = rig(on)
   await prompt($, 'default')
   expect(JSON.stringify(await $.command.run({ command: 'opusplan', args: '' } as never))).toContain(
-    'executing on Sonnet 5.5; plan mode will use Opus 5.5',
+    'Executing on Sonnet 5.5; plan mode will use Opus 5.5.',
   )
   await $.command.run({ command: 'opusplan', args: 'stay' } as never)
   await step($, OPUS)
@@ -105,7 +105,7 @@ test(
     expect(r.models.at(-1)).toBe(SONNET)
     expect(r.asks.length).toBe(0)
     expect(JSON.stringify(await $.command.run({ command: 'opusplan', args: '' } as never))).toContain(
-      'waiting for plan mode',
+      'Waiting for plan mode',
     )
   },
 )
@@ -345,4 +345,15 @@ test('with "Switch guidance" off, the dialog and the reminder are as the engine 
   await prompt($, 'default')
   await step($, OPUS)
   expect(r.asks[0]).toMatch(/to carry it out\?$/)
+})
+
+test("/opusplan's reply does not repeat the command's name, which the engine already shows", async ($, on) => {
+  rig(on)
+  await prompt($, 'default')
+  for (const args of ['', 'stay', 'off', 'on']) {
+    const reply = await $.command.run({ command: 'opusplan', args } as never)
+    expect(JSON.stringify(reply)).not.toContain('opusplan:')
+  }
+  const off = await $.command.run({ command: 'opusplan', args: 'off' } as never)
+  expect(JSON.stringify(off)).toContain('"Off."')
 })

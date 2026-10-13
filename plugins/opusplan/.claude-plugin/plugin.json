@@ -1,6 +1,6 @@
 {
   "name": "opusplan",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "opusplan for the Desktop Code tab: Opus while planning, Sonnet for everything else, asking before it switches after a plan.",
   "author": {
     "name": "Chris Duda"
