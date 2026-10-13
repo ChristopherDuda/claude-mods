@@ -1,0 +1,9 @@
+{
+  "name": "cache-ttl",
+  "version": "0.1.0",
+  "description": "Shows the time left on the session's prompt cache above the prompt, with a Compact button.",
+  "author": {
+    "name": "Chris Duda"
+  },
+  "types": "./types/index.d.ts"
+}

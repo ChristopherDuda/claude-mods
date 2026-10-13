@@ -1,0 +1,195 @@
+import type { On, RenderElement, TurnStepInput, TurnStepResult } from 'claude-code'
+import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
+
+const MINUTE = 60_000
+const START = Date.parse('2026-10-12T12:00:00.000Z')
+const TRANSCRIPT = '/tmp/session.jsonl'
+
+type Rig = { compactions: number; transcript: string; toasts: string[] }
+
+/**
+ * Stands in for the engine beneath the plugin: answers each model request with
+ * a real response's usage, the classic hooks with nothing, `tail` with the
+ * transcript the test set, a compaction as done, and an empty band.
+ */
+function rig(on: On): Rig {
+  const seen: Rig = { compactions: 0, transcript: '', toasts: [] }
+  on('classic.SessionStart', async () => ({}) as never)
+  on('classic.Stop', async () => ({}) as never)
+  on('process.run', async () => ({ value: { exitCode: 0, stdout: seen.transcript, stderr: '' } }) as never)
+  on('ui.toast', async (_$, e) => {
+    seen.toasts.push(String((e as { text?: unknown }).text ?? ''))
+    return { value: undefined } as never
+  })
+  on('turn.step', async function* (_$, e) {
+    const result: TurnStepResult = {
+      turnId: e.turnId,
+      index: e.index,
+      answer: '',
+      toolUses: [],
+      stopReason: 'end_turn',
+      usage: {
+        model: e.model,
+        input_tokens: 1,
+        output_tokens: 1,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 100,
+      },
+    }
+    return result
+  })
+  on('session.compact', async (): Promise<any> => {
+    seen.compactions += 1
+    return { messages: [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }], tokensBefore: 120_000, tokensAfter: 8_000 }
+  })
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return h(Text, {}, 'nothing above the prompt') as RenderElement
+  })
+  return seen
+}
+
+/** One transcript row of a response that wrote `tokens` to the 1-hour or the 5-minute cache. */
+function row(at: number, cache: '1h' | '5m', isSidechain = false): string {
+  return JSON.stringify({
+    type: 'assistant',
+    isSidechain,
+    timestamp: new Date(at).toISOString(),
+    message: {
+      usage: {
+        cache_creation: {
+          ephemeral_1h_input_tokens: cache === '1h' ? 100 : 0,
+          ephemeral_5m_input_tokens: cache === '5m' ? 100 : 0,
+        },
+      },
+    },
+  })
+}
+
+async function step($: Engine, agentId?: string): Promise<void> {
+  const input: TurnStepInput = {
+    turnId: 't1',
+    index: 0,
+    model: 'claude-opus-5-5',
+    messageCount: 1,
+    ...(agentId ? { agentId } : {}),
+  }
+  for await (const _ of $.turn.step(input)) {
+    // drain
+  }
+}
+
+const PROPS = { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 80 }
+
+function band($: Engine, surface: 'terminal' | 'desktop') {
+  return $.ui.mount({ plugin: 'cache-ttl', surface, component: 'AbovePrompt', props: PROPS } as never)
+}
+
+type Line = { minutes: string; color: unknown; filled: number; hasCompact: boolean }
+
+async function line($: Engine, surface: 'terminal' | 'desktop' = 'terminal'): Promise<Line | undefined> {
+  const ui = await band($, surface)
+  // The line's texts in order: the label, the minutes, the bar's filled cells, its empty ones.
+  const [, minutes, bar] = await ui.findAll({ type: 'Text' })
+  const compact = await ui.find({ key: 'compact' })
+  await ui.unmount()
+  if (!minutes || !bar) return undefined
+  return {
+    minutes: minutes.text.trim(),
+    color: minutes.props.color,
+    filled: bar.text.length,
+    hasCompact: compact?.type === 'Button',
+  }
+}
+
+test('nothing is drawn before the session has a response', async ($, on) => {
+  rig(on)
+  mock.clock(on, { now: START })
+  expect(await line($)).toBeUndefined()
+})
+
+test('a response starts a full 60-minute bar, on terminal and desktop', async ($, on) => {
+  rig(on)
+  mock.clock(on, { now: START })
+  await step($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    expect(await line($, surface)).toEqual({ minutes: '60m', color: 'success', filled: 12, hasCompact: true })
+  }
+})
+
+test('the bar drops a cell every 5 minutes and the colors follow the minutes left', async ($, on) => {
+  rig(on)
+  const clock = mock.clock(on, { now: START })
+  await step($)
+
+  await clock.set(START + 4 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '56m', color: 'success', filled: 12 })
+  await clock.set(START + 5 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '55m', color: 'success', filled: 11 })
+  await clock.set(START + 45 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '15m', color: 'success', filled: 3 })
+  await clock.set(START + 45 * MINUTE + 1)
+  expect(await line($)).toMatchObject({ minutes: '15m', color: 'success', filled: 3 })
+  await clock.set(START + 46 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '14m', color: 'warning', filled: 3 })
+  await clock.set(START + 55 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '5m', color: 'warning', filled: 1 })
+  await clock.set(START + 56 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '4m', color: 'error', filled: 1 })
+  await clock.set(START + 3 * 60 * MINUTE)
+  expect(await line($)).toEqual({ minutes: '0m', color: 'error', filled: 0, hasCompact: true })
+})
+
+test('the next response refills it; a subagent response does not', async ($, on) => {
+  rig(on)
+  const clock = mock.clock(on, { now: START })
+  await step($)
+  await clock.set(START + 50 * MINUTE)
+  await step($, 'explore-1')
+  expect(await line($)).toMatchObject({ minutes: '10m', color: 'warning' })
+  await step($)
+  expect(await line($)).toMatchObject({ minutes: '60m', color: 'success', filled: 12 })
+})
+
+test('a session on the 5-minute cache gets a 5-minute bar', async ($, on) => {
+  const r = rig(on)
+  const clock = mock.clock(on, { now: START })
+  await step($)
+  r.transcript = [row(START - MINUTE, '1h'), row(START, '5m')].join('\n')
+  await $.classic.Stop({ transcript_path: TRANSCRIPT, stop_hook_active: false } as never)
+  expect(await line($)).toMatchObject({ minutes: '5m', color: 'success', filled: 5 })
+  await clock.set(START + 4 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '1m', color: 'warning', filled: 1 })
+  await clock.set(START + 5 * MINUTE)
+  expect(await line($)).toMatchObject({ minutes: '0m', color: 'error', filled: 0 })
+})
+
+test('a resumed session picks up from its last main-thread response', async ($, on) => {
+  const r = rig(on)
+  mock.clock(on, { now: START })
+  r.transcript = [
+    '{"cut":"mid-row',
+    row(START - 20 * MINUTE, '1h'),
+    row(START - MINUTE, '5m', true),
+    '',
+  ].join('\n')
+  await $.classic.SessionStart({ transcript_path: TRANSCRIPT, source: 'resume' } as never)
+  expect(await line($)).toMatchObject({ minutes: '40m', color: 'success', filled: 8 })
+})
+
+test('Compact compacts the conversation and refills the bar', async ($, on) => {
+  const r = rig(on)
+  const clock = mock.clock(on, { now: START })
+  await step($)
+  await clock.set(START + 58 * MINUTE)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await band($, surface)
+    await ui.press({ key: 'compact' })
+    await ui.unmount()
+  }
+  expect(r.compactions).toBe(2)
+  expect(r.toasts.at(-1)).toBe('Compacted: 120k → 8k tokens')
+  expect(await line($)).toMatchObject({ minutes: '60m', color: 'success', filled: 12 })
+})
