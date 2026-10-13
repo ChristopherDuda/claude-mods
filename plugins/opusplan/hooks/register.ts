@@ -9,7 +9,11 @@ import type { EngineInterface, Register } from 'claude-code'
  *   switch to the execute model or stay on the plan model. The answer holds
  *   until plan mode is entered again. Dismissing the dialog, or no one being
  *   there to ask (a `-p` run), keeps the plan model: nothing switches unasked.
- * - Before plan mode has been used in a session, requests are left alone.
+ * - Before plan mode has been used in a session, requests go to the execute
+ *   model, unasked: there is no plan to carry out yet, so nothing to confirm.
+ *   So a session whose model is the plan model plans on it and does the rest
+ *   on the execute model, as the built-in alias does. With "Use the execute
+ *   model before planning" off, those requests are left alone instead.
  *
  * Only requests already headed for the plan or execute model are rerouted. A
  * subagent pinned to another model (Explore on Haiku, say) and an automatic
@@ -21,6 +25,7 @@ type Choice = 'undecided' | 'switch' | 'stay'
 let planModel = 'claude-opus-5-5'
 let executeModel = 'claude-sonnet-5-5'
 let shouldConfirm = true
+let shouldExecuteFirst = true
 let isEnabled = true
 let isPlanning = false
 let hasPlanned = false
@@ -52,8 +57,8 @@ function executionModel(): string {
 function label(): string {
   if (!isEnabled) return 'opusplan off'
   if (isPlanning) return `${modelName(planModel)} · planning`
-  if (!hasPlanned) return ''
-  if (shouldConfirm && choice === 'undecided') return 'plan done · switch pending'
+  if (!hasPlanned && !shouldExecuteFirst) return ''
+  if (hasPlanned && shouldConfirm && choice === 'undecided') return 'plan done · switch pending'
   return `${modelName(executionModel())} · executing`
 }
 
@@ -95,6 +100,7 @@ export const register: Register = (on, options) => {
   if (typeof options.planModel === 'string' && options.planModel) planModel = options.planModel
   if (typeof options.executeModel === 'string' && options.executeModel) executeModel = options.executeModel
   if (typeof options.confirmSwitch === 'boolean') shouldConfirm = options.confirmSwitch
+  if (typeof options.executeBeforePlan === 'boolean') shouldExecuteFirst = options.executeBeforePlan
 
   // --- Where plan mode is read from ---------------------------------------
 
@@ -128,9 +134,10 @@ export const register: Register = (on, options) => {
 
     let target = planModel
     if (!isPlanning) {
-      // Plan mode has not been used yet: leave the session's model alone.
-      if (!hasPlanned) return yield* next(e)
-      if (shouldConfirm) await confirmSwitch($)
+      // Plan mode has not been used yet: nothing to confirm, and the session's
+      // model is left alone unless the execute model is to do this work too.
+      if (!hasPlanned && !shouldExecuteFirst) return yield* next(e)
+      if (hasPlanned && shouldConfirm) await confirmSwitch($)
       target = executionModel()
     }
 
@@ -173,11 +180,13 @@ export const register: Register = (on, options) => {
       ? 'off'
       : isPlanning
         ? `planning on ${modelName(planModel)}`
-        : !hasPlanned
+        : !hasPlanned && !shouldExecuteFirst
           ? 'waiting for plan mode; requests are untouched until then'
-          : choice === 'undecided' && shouldConfirm
-            ? `plan finished; will ask before switching to ${modelName(executeModel)}`
-            : `executing on ${modelName(executionModel())}`
+          : !hasPlanned
+            ? `executing on ${modelName(executionModel())}; plan mode will use ${modelName(planModel)}`
+            : choice === 'undecided' && shouldConfirm
+              ? `plan finished; will ask before switching to ${modelName(executeModel)}`
+              : `executing on ${modelName(executionModel())}`
     return { text: `opusplan: ${state}.` }
   }).catch(() => ({ text: 'opusplan: the command failed.' }))
 }

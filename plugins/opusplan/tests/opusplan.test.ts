@@ -54,15 +54,61 @@ async function prompt($: Engine, mode: string): Promise<void> {
   await $.classic.UserPromptSubmit({ prompt: 'hi', permission_mode: mode } as never)
 }
 
-test('before plan mode is used, requests are left alone and nothing is asked', async ($, on) => {
+test('before plan mode is used, requests go to Sonnet and nothing is asked', async ($, on) => {
   const r = rig(on)
   await prompt($, 'default')
   await step($, OPUS)
-  expect(r.models.at(-1)).toBe(OPUS)
+  expect(r.models.at(-1)).toBe(SONNET)
+  await step($, OPUS, 'agent-1')
+  expect(r.models.at(-1)).toBe(SONNET)
   await step($, SONNET)
   expect(r.models.at(-1)).toBe(SONNET)
   expect(r.asks.length).toBe(0)
 })
+
+test('a session on Opus plans on Opus and asks only once the plan is over', async ($, on) => {
+  const r = rig(on, SWITCH)
+  await prompt($, 'default')
+  await step($, OPUS)
+  expect(r.models.at(-1)).toBe(SONNET)
+  await prompt($, 'plan')
+  await step($, OPUS)
+  expect(r.models.at(-1)).toBe(OPUS)
+  expect(r.asks.length).toBe(0)
+  await prompt($, 'default')
+  await step($, OPUS)
+  expect(r.asks.length).toBe(1)
+  expect(r.models.at(-1)).toBe(SONNET)
+})
+
+test('/opusplan stay keeps Opus before any plan, and /opusplan says which model is answering', async ($, on) => {
+  const r = rig(on)
+  await prompt($, 'default')
+  expect(JSON.stringify(await $.command.run({ command: 'opusplan', args: '' } as never))).toContain(
+    'executing on Sonnet 5.5; plan mode will use Opus 5.5',
+  )
+  await $.command.run({ command: 'opusplan', args: 'stay' } as never)
+  await step($, OPUS)
+  expect(r.models.at(-1)).toBe(OPUS)
+  expect(r.asks.length).toBe(0)
+})
+
+test(
+  'with "Use the execute model before planning" off, requests are left alone until the first plan',
+  { options: { executeBeforePlan: false } },
+  async ($, on) => {
+    const r = rig(on)
+    await prompt($, 'default')
+    await step($, OPUS)
+    expect(r.models.at(-1)).toBe(OPUS)
+    await step($, SONNET)
+    expect(r.models.at(-1)).toBe(SONNET)
+    expect(r.asks.length).toBe(0)
+    expect(JSON.stringify(await $.command.run({ command: 'opusplan', args: '' } as never))).toContain(
+      'waiting for plan mode',
+    )
+  },
+)
 
 test('in plan mode, requests go to Opus, subagents included, with no question', async ($, on) => {
   const r = rig(on)
