@@ -1,7 +1,7 @@
 {
   "name": "opusplan",
-  "version": "0.2.0",
-  "description": "opusplan for the Desktop Code tab: Opus while planning, then asks before switching to Sonnet to execute.",
+  "version": "0.3.0",
+  "description": "opusplan for the Desktop Code tab: Opus while planning, Sonnet for everything else, asking before it switches after a plan.",
   "author": {
     "name": "Chris Duda"
   },
@@ -22,6 +22,12 @@
       "type": "boolean",
       "title": "Ask before switching",
       "description": "When plan mode ends, ask before switching to the execute model. Off switches automatically.",
+      "default": true
+    },
+    "executeBeforePlan": {
+      "type": "boolean",
+      "title": "Use the execute model before planning",
+      "description": "Before plan mode has been used in a session, send requests to the execute model. Off leaves them on the session's model until the first plan.",
       "default": true
     }
   }

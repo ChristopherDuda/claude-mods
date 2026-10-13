@@ -35,7 +35,7 @@ that request goes to, based on whether you're in plan mode.
 
 | Situation | What the mod does |
 | --- | --- |
-| Plan mode not used yet this session | Nothing. Requests go to whatever the model picker says. |
+| Plan mode not used yet this session | Requests go to **Sonnet 5.5**, with no question: there's no plan to carry out yet. So you can leave the model picker on Opus and still do everyday work on Sonnet. (Turn this off with the `executeBeforePlan` [option](#options).) |
 | Plan mode is on | Every request, including subagents', goes to **Opus 5.5**. No question asked. |
 | Plan mode ends (plan approved, or Shift+Tab out) | Before the next request goes out, a dialog asks: **Switch to Sonnet 5.5** or **Stay on Opus 5.5**. |
 | You answered | The answer holds until you enter plan mode again. The next time plan mode ends, it asks again. |
@@ -146,11 +146,11 @@ Start a new session (terminal or Desktop Code tab), or run `/reload-plugins` in 
 You may see this message after installing. It's expected:
 
 ```
-3 userConfig options not yet set — run /plugin configure opusplan@claude-mods in Claude Code, or pass --config KEY=VALUE.
+4 userConfig options not yet set — run /plugin configure opusplan@claude-mods in Claude Code, or pass --config KEY=VALUE.
 ```
 
-It means you haven't saved your own values for the three [options](#options), so the mod uses their defaults:
-Opus 5.5, Sonnet 5.5, and ask before switching. No action is needed.
+It means you haven't saved your own values for the four [options](#options), so the mod uses their defaults:
+Opus 5.5, Sonnet 5.5, ask before switching, and use Sonnet before the first plan. No action is needed.
 
 ---
 
@@ -222,7 +222,8 @@ any reply confirms it's loaded and running:
 
 | Reply | Meaning |
 | --- | --- |
-| `opusplan: waiting for plan mode; requests are untouched until then.` | Loaded and on. Plan mode not used yet. |
+| `opusplan: executing on Sonnet 5.5; plan mode will use Opus 5.5.` | Loaded and on. Plan mode not used yet; routing to Sonnet. |
+| `opusplan: waiting for plan mode; requests are untouched until then.` | Loaded and on, with `executeBeforePlan` off. Plan mode not used yet. |
 | `opusplan: planning on Opus 5.5.` | Routing to Opus. |
 | `opusplan: plan finished; will ask before switching to Sonnet 5.5.` | The question appears before the next request. |
 | `opusplan: executing on Sonnet 5.5.` | Routing to Sonnet. |
@@ -263,6 +264,7 @@ Set these with `/plugin configure opusplan@claude-mods` in a terminal session (i
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `confirmSwitch` | `true` | Ask before switching when plan mode ends. Set `false` to switch automatically, like the built-in alias. |
+| `executeBeforePlan` | `true` | Before plan mode has been used in a session, send requests to the execute model. Set `false` to leave them on the model you picked until the first plan. |
 | `planModel` | `claude-opus-5-5` | Model ID used while planning |
 | `executeModel` | `claude-sonnet-5-5` | Model ID used for execution |
 
@@ -325,14 +327,15 @@ the cloud.
 ## Limitations
 
 - **The model picker doesn't change.** It keeps showing the model you selected. The footer and spinner show the
-  model actually answering.
+  model actually answering. With the picker on Opus, work outside plan mode still runs on Sonnet; run
+  `/opusplan stay` to keep Opus until the next plan, or `/opusplan off` to stop routing for the session.
 - **Switching costs a cache miss.** Each switch between Opus and Sonnet invalidates the prompt cache. The
   built-in `opusplan` alias pays the same cost.
 - **Concurrent subagents.** If a subagent's request arrives while the switch question is open and you take
   longer than about 10 seconds to answer, that one request goes out unchanged (on Opus).
 - **Model IDs are matched exactly.** If you select a model other than the plan or execute model, the mod leaves
   it alone. Update the [options](#options) when new model versions ship.
-- **State is per session.** A new session starts fresh: routing on, plan mode not yet used.
+- **State is per session.** A new session starts fresh: routing on, plan mode not yet used, so on Sonnet.
 
 ---
 
