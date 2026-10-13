@@ -7,7 +7,7 @@ import type { WindowMin } from '../types'
  * The prompt cache's time to live and the context window's fill, as a line
  * above the prompt:
  *
- *   cache: 42m █████████░░░          context: 168.2k / 1M (17%)  [ Compact ]
+ *   cache: 42m ▮▮▮▮▮▮▮▮▮▮▮▮          context: 168.2k / 1M (17%)  [ Compact ]
  *
  * The engine does not expose the cache's expiry, so it is timed from here: every
  * response in the main conversation refreshes the cache, and the entry then
@@ -70,11 +70,20 @@ function fill(context: SessionContextUsage | undefined): Fill | undefined {
 }
 
 /**
- * One cell of the bar, filled or empty: the same glyph in another color. A
- * surface that draws in a proportional font gives `█` and `░` different
- * widths, so a bar of both does not show the share its cells stand for.
+ * How a surface draws `count` cells of the bar, filled or empty: the same
+ * glyph in another color, with a small space between one cell and the next.
+ *
+ * One glyph for both, since a surface that draws in a proportional font gives
+ * `█` and `░` different widths, and a bar of both is then not to scale. There
+ * the cells are full blocks a thin space apart. A terminal has no space
+ * narrower than a cell, so its cell is a glyph narrower than the cell it is
+ * drawn in, and the bar stays as many cells wide as it has blocks.
  */
-const CELL = '█'
+function blocks(count: number, isTerminal: boolean): string {
+  return isTerminal ? '\u25AE'.repeat(count) : Array(count).fill('\u2588').join(THIN_SPACE)
+}
+
+const THIN_SPACE = '\u2009'
 
 const CACHE_LABEL = 'cache: '
 const CONTEXT_LABEL = 'context: '
@@ -187,6 +196,9 @@ export const register: Register = on => {
     const leftMs = at + window * MINUTE - (await $.clock.now())
     const { minutes, filled, cells, color } = gauge(leftMs, window)
     const { Box, Button, Text } = $.ui.resolve(e)
+    const isTerminal = e.surface === 'terminal'
+    // The space between the last filled cell and the first empty one.
+    const seam = !isTerminal && filled > 0 && filled < cells ? THIN_SPACE : ''
 
     const usage = await $.session.usage().catch(() => undefined)
     const context = fill(usage?.context)
@@ -229,8 +241,8 @@ export const register: Register = on => {
         <Box>
           <Text dimColor>{CACHE_LABEL}</Text>
           <Text color={color}>{`${minutes}m `}</Text>
-          <Text color={color}>{CELL.repeat(filled)}</Text>
-          <Text dimColor>{CELL.repeat(cells - filled)}</Text>
+          <Text color={color}>{blocks(filled, isTerminal) + seam}</Text>
+          <Text dimColor>{blocks(cells - filled, isTerminal)}</Text>
         </Box>
         <Box gap={GAP}>
           {context !== undefined && figures !== undefined ? (

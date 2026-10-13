@@ -1,6 +1,6 @@
 {
   "name": "cache-ttl",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Shows the time left on the session's prompt cache and how full the context window is above the prompt, with a Compact button.",
   "author": {
     "name": "Chris Duda"
