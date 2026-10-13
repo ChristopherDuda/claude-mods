@@ -9,11 +9,11 @@ import type { EngineInterface, Register } from 'claude-code'
  *   switch to the execute model or stay on the plan model. The answer holds
  *   until plan mode is entered again. Dismissing the dialog, or no one being
  *   there to ask (a `-p` run), keeps the plan model: nothing switches unasked.
- * - Before plan mode has been used in a session, requests go to the execute
- *   model, unasked: there is no plan to carry out yet, so nothing to confirm.
- *   So a session whose model is the plan model plans on it and does the rest
- *   on the execute model, as the built-in alias does. With "Use the execute
- *   model before planning" off, those requests are left alone instead.
+ * - Before plan mode has been used in a session, requests are left alone: the
+ *   session's model does the work until a plan has ended and the dialog has
+ *   been answered. With "Use the execute model before planning" on, they go to
+ *   the execute model instead, unasked (there is no plan to carry out yet, so
+ *   nothing to confirm), as the built-in alias does.
  *
  * - With "Switch guidance" on, the dialog says what the switch costs: the
  *   conversation is cached per model, so the execute model reads none of it
@@ -33,7 +33,7 @@ type Choice = 'undecided' | 'switch' | 'stay'
 let planModel = 'claude-opus-5-5'
 let executeModel = 'claude-sonnet-5-5'
 let shouldConfirm = true
-let shouldExecuteFirst = true
+let shouldExecuteFirst = false
 let shouldGuide = true
 let isEnabled = true
 let isPlanning = false
