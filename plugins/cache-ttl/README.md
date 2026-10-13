@@ -1,10 +1,10 @@
 # cache-ttl mod for Claude Code
 
-Shows how long the session's **prompt cache** has left, on one line just above the prompt, with a
-**Compact** button at the far end:
+Shows how long the session's **prompt cache** has left and how full the **context window** is, on one line
+just above the prompt, with a **Compact** button at the far end:
 
 ```
-cache: 42m █████████░░░                                              [ Compact ]
+cache: 42m █████████░░░                  context: 168.2k / 1M (17%)  [ Compact ]
 ```
 
 Once the cache expires, the next prompt re-sends the whole conversation at the full input price. The line
@@ -19,6 +19,7 @@ tells you how close that is, and the button lets you shrink the conversation fir
 | `cache:` | A fixed label. |
 | `42m` | Minutes until the cache expires. |
 | The bar | Time remaining. Full when the cache is refreshed, then one cell less every 5 minutes (12 cells for 60 minutes). |
+| `context: 168.2k / 1M (17%)` | Tokens in the context as of the last response, the model's context window, and the percentage used. |
 | `Compact` | Compacts the conversation, the same as `/compact`. A toast reports the result. |
 
 The minutes and the bar change color together:
@@ -28,6 +29,18 @@ The minutes and the bar change color together:
 | 60 down to 15 | green |
 | under 15, down to 5 | yellow |
 | under 5 | red |
+
+The context figures have colors of their own:
+
+| Context used | Color |
+| --- | --- |
+| under 50% | green |
+| 50% to 80% | yellow |
+| over 80% | red |
+
+The window is written in millions from 1M up (`1M`) and in thousands below (`200k`). When the line is too
+narrow to fit everything, the context figures shorten to `168.2k (17%)`, and disappear if even that doesn't
+fit.
 
 The line is hidden until the session's first response. Once the cache has expired it stays up as a red
 `0m` with an empty bar.
@@ -63,6 +76,10 @@ and uninstalling.
 - Subagents keep caches of their own, which the line doesn't track.
 - The window is read with the `tail` command, so on Windows the mod always assumes 60 minutes.
 - Compact can't run while a turn is in progress. A toast says so if you click it then.
+- The context figures are the ones the status line shows: the size of the last response's input. They don't
+  move while you type, only when a response or a compaction comes back.
+- The width check assumes the terminal's `[ Compact ]` button. Other surfaces draw the button differently, so
+  the point at which the context figures shorten is approximate there.
 - The line updates every 15 seconds.
 
 ## Development

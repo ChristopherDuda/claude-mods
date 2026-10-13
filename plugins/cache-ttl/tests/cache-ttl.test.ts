@@ -6,18 +6,21 @@ const MINUTE = 60_000
 const START = Date.parse('2026-10-12T12:00:00.000Z')
 const TRANSCRIPT = '/tmp/session.jsonl'
 
-type Rig = { compactions: number; transcript: string; toasts: string[] }
+type Context = { tokens?: number; window: number; percent?: number }
+type Rig = { compactions: number; transcript: string; toasts: string[]; context: Context }
 
 /**
  * Stands in for the engine beneath the plugin: answers each model request with
  * a real response's usage, the classic hooks with nothing, `tail` with the
- * transcript the test set, a compaction as done, and an empty band.
+ * transcript the test set, `$.session.usage()` with the context the test set, a
+ * compaction as done, and an empty band.
  */
 function rig(on: On): Rig {
-  const seen: Rig = { compactions: 0, transcript: '', toasts: [] }
+  const seen: Rig = { compactions: 0, transcript: '', toasts: [], context: { window: 1_000_000 } }
   on('classic.SessionStart', async () => ({}) as never)
   on('classic.Stop', async () => ({}) as never)
   on('process.run', async () => ({ value: { exitCode: 0, stdout: seen.transcript, stderr: '' } }) as never)
+  on('session.usage', async () => ({ value: { startedAt: 0, context: seen.context, rateLimits: [] } }) as never)
   on('ui.toast', async (_$, e) => {
     seen.toasts.push(String((e as { text?: unknown }).text ?? ''))
     return { value: undefined } as never
@@ -82,8 +85,22 @@ async function step($: Engine, agentId?: string): Promise<void> {
 
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 80 }
 
-function band($: Engine, surface: 'terminal' | 'desktop') {
-  return $.ui.mount({ plugin: 'cache-ttl', surface, component: 'AbovePrompt', props: PROPS } as never)
+function band($: Engine, surface: 'terminal' | 'desktop', bodyColumns = PROPS.bodyColumns) {
+  const props = { ...PROPS, bodyColumns }
+  return $.ui.mount({ plugin: 'cache-ttl', surface, component: 'AbovePrompt', props } as never)
+}
+
+type Figures = { text: string; color: unknown }
+
+/** The context figures as drawn in a band `bodyColumns` wide, and the texts and buttons in order. */
+async function context($: Engine, surface: 'terminal' | 'desktop' = 'terminal', bodyColumns?: number) {
+  const ui = await band($, surface, bodyColumns)
+  const label = await ui.find({ type: 'Text', text: 'context: ' })
+  const figures = await ui.find({ type: 'Text', text: /%\)$/ })
+  const drawn = JSON.stringify(await ui.drawn())
+  await ui.unmount()
+  const found: Figures | undefined = figures && { text: figures.text, color: figures.props.color }
+  return { hasLabel: label !== undefined, figures: found, isLeftOfCompact: drawn.indexOf('%)') < drawn.indexOf('"Compact"') }
 }
 
 type Line = { minutes: string; color: unknown; filled: number; hasCompact: boolean }
@@ -192,4 +209,52 @@ test('Compact compacts the conversation and refills the bar', async ($, on) => {
   expect(r.compactions).toBe(2)
   expect(r.toasts.at(-1)).toBe('Compacted: 120k → 8k tokens')
   expect(await line($)).toMatchObject({ minutes: '60m', color: 'success', filled: 12 })
+})
+
+test('the context figures sit left of Compact, on terminal and desktop', async ($, on) => {
+  const r = rig(on)
+  mock.clock(on, { now: START })
+  await step($)
+  expect((await context($)).hasLabel).toBe(false)
+
+  r.context = { tokens: 168_200, window: 1_000_000, percent: 17 }
+  for (const surface of ['terminal', 'desktop'] as const) {
+    expect(await context($, surface)).toEqual({
+      hasLabel: true,
+      figures: { text: '168.2k / 1M (17%)', color: 'success' },
+      isLeftOfCompact: true,
+    })
+  }
+  // The cache's part is as it was.
+  expect(await line($)).toEqual({ minutes: '60m', color: 'success', filled: 12, hasCompact: true })
+})
+
+test('the window is in k below a million, and the colors follow the percent used', async ($, on) => {
+  const r = rig(on)
+  mock.clock(on, { now: START })
+  await step($)
+
+  r.context = { tokens: 84_500, window: 200_000, percent: 42 }
+  expect((await context($)).figures).toEqual({ text: '84.5k / 200k (42%)', color: 'success' })
+  r.context = { tokens: 100_000, window: 200_000, percent: 50 }
+  expect((await context($)).figures).toEqual({ text: '100.0k / 200k (50%)', color: 'warning' })
+  r.context = { tokens: 160_000, window: 200_000, percent: 80 }
+  expect((await context($)).figures).toEqual({ text: '160.0k / 200k (80%)', color: 'warning' })
+  r.context = { tokens: 810_000, window: 1_000_000 }
+  expect((await context($)).figures).toEqual({ text: '810.0k / 1M (81%)', color: 'error' })
+})
+
+test('a narrow line shortens the context figures, then drops them', async ($, on) => {
+  const r = rig(on)
+  mock.clock(on, { now: START })
+  await step($)
+  r.context = { tokens: 168_200, window: 1_000_000, percent: 17 }
+
+  // cache: 60m + 12 cells is 23, the button 11, two gaps 4: 38 beside the figures.
+  expect((await context($, 'terminal', 38 + 26)).figures?.text).toBe('168.2k / 1M (17%)')
+  expect((await context($, 'terminal', 38 + 25)).figures?.text).toBe('168.2k (17%)')
+  expect((await context($, 'terminal', 38 + 21)).figures?.text).toBe('168.2k (17%)')
+  const dropped = await context($, 'terminal', 38 + 20)
+  expect(dropped).toMatchObject({ hasLabel: false, figures: undefined })
+  expect(await line($)).toMatchObject({ minutes: '60m', hasCompact: true })
 })
