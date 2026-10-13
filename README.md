@@ -7,6 +7,7 @@ A collection of Claude Code **mods and plugins**, published as a single plugin m
 | Mod | What it does | Docs |
 | --- | --- | --- |
 | `opusplan` | Plans with Opus, then asks before switching to Sonnet to execute. Recreates the `opusplan` model alias, including in the Desktop app's Code tab. | [plugins/opusplan](plugins/opusplan/README.md) |
+| `cache-ttl` | Shows the time left on the session's prompt cache above the prompt, with a Compact button. | [plugins/cache-ttl](plugins/cache-ttl/README.md) |
 
 ---
 
@@ -115,6 +116,17 @@ claude-mods/
 ├── .claude-plugin/
 │   └── marketplace.json      # the marketplace: one entry per mod
 ├── plugins/
+│   ├── cache-ttl/
+│   │   ├── .claude-plugin/
+│   │   │   └── plugin.json
+│   │   ├── hooks/
+│   │   │   ├── hooks.json
+│   │   │   └── register.tsx
+│   │   ├── tests/
+│   │   │   └── cache-ttl.test.ts
+│   │   ├── types/
+│   │   │   └── index.d.ts    # only for a mod that keeps values in $.state
+│   │   └── README.md
 │   └── opusplan/             # one folder per mod, each a complete plugin
 │       ├── .claude-plugin/
 │       │   └── plugin.json
