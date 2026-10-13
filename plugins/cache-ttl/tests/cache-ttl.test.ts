@@ -158,6 +158,24 @@ test('the bar drops a cell every 5 minutes and the colors follow the minutes lef
   expect(await line($)).toEqual({ minutes: '0m', color: 'error', filled: 0, hasCompact: true })
 })
 
+test('filled and empty cells are the same glyph, so the bar is to scale in any font', async ($, on) => {
+  rig(on)
+  const clock = mock.clock(on, { now: START })
+  await step($)
+  await clock.set(START + 31 * MINUTE)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await band($, surface)
+    const [, minutes, filled, empty] = await ui.findAll({ type: 'Text' })
+    await ui.unmount()
+    expect(minutes?.text.trim()).toBe('29m')
+    expect(filled?.text).toBe('█'.repeat(6))
+    expect(empty?.text).toBe('█'.repeat(6))
+    expect(filled?.props.color).toBe('success')
+    expect(empty?.props).toEqual({ dimColor: true })
+  }
+})
+
 test('the next response refills it; a subagent response does not', async ($, on) => {
   rig(on)
   const clock = mock.clock(on, { now: START })
