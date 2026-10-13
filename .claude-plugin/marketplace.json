@@ -19,7 +19,7 @@
     {
       "name": "cache-ttl",
       "source": "./plugins/cache-ttl",
-      "description": "Shows the time left on the session's prompt cache above the prompt, with a Compact button.",
+      "description": "Shows the time left on the session's prompt cache and how full the context window is above the prompt, with a Compact button.",
       "category": "productivity",
       "tags": [
         "mod",

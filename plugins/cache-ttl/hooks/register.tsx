@@ -1,12 +1,13 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, SessionContextUsage, Timer } from 'claude-code'
 
 import type { WindowMin } from '../types'
 
 /**
- * The prompt cache's time to live, as a line above the prompt:
+ * The prompt cache's time to live and the context window's fill, as a line
+ * above the prompt:
  *
- *   cache: 42m █████████░░░                                      [ Compact ]
+ *   cache: 42m █████████░░░          context: 168.2k / 1M (17%)  [ Compact ]
  *
  * The engine does not expose the cache's expiry, so it is timed from here: every
  * response in the main conversation refreshes the cache, and the entry then
@@ -19,6 +20,9 @@ import type { WindowMin } from '../types'
  * - The number and bar are green from full down to a quarter of the window
  *   (60 to 15 minutes), yellow down to a twelfth (15 to 5), red below that.
  * - Once expired it stays up as a red `0m` with an empty bar.
+ * - The context figures are the status line's, as of the last response: green
+ *   under half the window, yellow from half, red above 80%. Where the line is
+ *   too narrow for them they shorten to `168.2k (17%)`, then go.
  */
 
 const MINUTE = 60_000
@@ -44,6 +48,33 @@ function gauge(leftMs: number, window: WindowMin): Gauge {
     color: share >= 1 / 4 ? 'success' : share >= 1 / 12 ? 'warning' : 'error',
   }
 }
+
+type Fill = { full: string; short: string; color: Gauge['color'] }
+
+/** 1000000 -> "1M", 1500000 -> "1.5M", 200000 -> "200k" */
+function windowSize(tokens: number): string {
+  const [size, unit] = tokens >= 1_000_000 ? [tokens / 1_000_000, 'M'] : [tokens / 1000, 'k']
+  return `${Number(size.toFixed(1))}${unit}`
+}
+
+/** The context figures, or undefined before a response has reported any. */
+function fill(context: SessionContextUsage | undefined): Fill | undefined {
+  if (context?.tokens === undefined || !(context.window > 0)) return undefined
+  const percent = context.percent ?? Math.round((context.tokens / context.window) * 100)
+  const used = `${(context.tokens / 1000).toFixed(1)}k`
+  return {
+    full: `${used} / ${windowSize(context.window)} (${percent}%)`,
+    short: `${used} (${percent}%)`,
+    color: percent > 80 ? 'error' : percent >= 50 ? 'warning' : 'success',
+  }
+}
+
+const CACHE_LABEL = 'cache: '
+const CONTEXT_LABEL = 'context: '
+/** Cells between the line's parts. */
+const GAP = 2
+/** The terminal's `[ Compact ]`. */
+const BUTTON_CELLS = 11
 
 type LastResponse = { at: number | null; window: WindowMin | null }
 
@@ -133,6 +164,12 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
+  // The context's fill moved: draw the new figures.
+  on('session.measure', async ($, e, next) => {
+    if (e.changed.includes('context')) $.ui.invalidate('ui.render')
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const at = await read($, touchedAt)
     if (e.props.hasSurvey || at === null) {
@@ -143,6 +180,21 @@ export const register: Register = on => {
     const leftMs = at + window * MINUTE - (await $.clock.now())
     const { minutes, filled, cells, color } = gauge(leftMs, window)
     const { Box, Button, Text } = $.ui.resolve(e)
+
+    const usage = await $.session.usage().catch(() => undefined)
+    const context = fill(usage?.context)
+    // What the line has left for the context figures, beside the cache's part
+    // and the button.
+    const room =
+      e.props.bodyColumns - (CACHE_LABEL.length + `${minutes}m `.length + cells) - BUTTON_CELLS - 2 * GAP
+    const figures =
+      context === undefined
+        ? undefined
+        : CONTEXT_LABEL.length + context.full.length <= room
+          ? context.full
+          : CONTEXT_LABEL.length + context.short.length <= room
+            ? context.short
+            : undefined
 
     const compact = async () => {
       try {
@@ -168,12 +220,20 @@ export const register: Register = on => {
     return (
       <Box width={e.props.bodyColumns} justifyContent="space-between">
         <Box>
-          <Text dimColor>cache: </Text>
+          <Text dimColor>{CACHE_LABEL}</Text>
           <Text color={color}>{`${minutes}m `}</Text>
           <Text color={color}>{'█'.repeat(filled)}</Text>
           <Text dimColor>{'░'.repeat(cells - filled)}</Text>
         </Box>
-        <Button key="compact" label="Compact" onPress={compact} />
+        <Box gap={GAP}>
+          {context !== undefined && figures !== undefined ? (
+            <Box>
+              <Text dimColor>{CONTEXT_LABEL}</Text>
+              <Text color={context.color}>{figures}</Text>
+            </Box>
+          ) : null}
+          <Button key="compact" label="Compact" onPress={compact} />
+        </Box>
       </Box>
     )
   })
