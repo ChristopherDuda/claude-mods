@@ -274,6 +274,7 @@ export const register: Register = (on, options) => {
             : choice === 'undecided' && shouldConfirm
               ? `plan finished; will ask before switching to ${modelName(executeModel)}`
               : `executing on ${modelName(executionModel())}`
-    return { text: `opusplan: ${state}.` }
-  }).catch(() => ({ text: 'opusplan: the command failed.' }))
+    // The engine heads a command's output with its name: none of our own.
+    return { text: `${state.charAt(0).toUpperCase()}${state.slice(1)}.` }
+  }).catch(() => ({ text: 'The command failed.' }))
 }

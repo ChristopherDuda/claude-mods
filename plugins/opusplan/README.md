@@ -251,12 +251,12 @@ any reply confirms it's loaded and running:
 
 | Reply | Meaning |
 | --- | --- |
-| `opusplan: executing on Sonnet 5.5; plan mode will use Opus 5.5.` | Loaded and on. Plan mode not used yet; routing to Sonnet. |
-| `opusplan: waiting for plan mode; requests are untouched until then.` | Loaded and on, with `executeBeforePlan` off. Plan mode not used yet. |
-| `opusplan: planning on Opus 5.5.` | Routing to Opus. |
-| `opusplan: plan finished; will ask before switching to Sonnet 5.5.` | The question appears before the next request. |
-| `opusplan: executing on Sonnet 5.5.` | Routing to Sonnet. |
-| `opusplan: off.` | Loaded, but turned off for this session. |
+| `opusplan: Executing on Sonnet 5.5; plan mode will use Opus 5.5.` | Loaded and on. Plan mode not used yet; routing to Sonnet. |
+| `opusplan: Waiting for plan mode; requests are untouched until then.` | Loaded and on, with `executeBeforePlan` off. Plan mode not used yet. |
+| `opusplan: Planning on Opus 5.5.` | Routing to Opus. |
+| `opusplan: Plan finished; will ask before switching to Sonnet 5.5.` | The question appears before the next request. |
+| `opusplan: Executing on Sonnet 5.5.` | Routing to Sonnet. |
+| `opusplan: Off.` | Loaded, but turned off for this session. |
 | *Command not recognized* | The mod didn't load. See below. |
 
 Other checks:
