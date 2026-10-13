@@ -4,7 +4,7 @@ Shows how long the session's **prompt cache** has left and how full the **contex
 just above the prompt, with a **Compact** button at the far end:
 
 ```
-cache: 42m █████████░░░                  context: 168.2k / 1M (17%)  [ Compact ]
+cache: 42m ▮▮▮▮▮▮▮▮▮▮▮▮                  context: 168.2k / 1M (17%)  [ Compact ]
 ```
 
 Once the cache expires, the next prompt re-sends the whole conversation at the full input price. The line
@@ -18,7 +18,7 @@ tells you how close that is, and the button lets you shrink the conversation fir
 | --- | --- |
 | `cache:` | A fixed label. |
 | `42m` | Minutes until the cache expires. |
-| The bar | Time remaining. Full when the cache is refreshed, then one cell less every 5 minutes (12 cells for 60 minutes). The cells used up stay on the bar in grey. |
+| The bar | Time remaining. Full when the cache is refreshed, then one cell less every 5 minutes (12 cells for 60 minutes). The cells used up stay on the bar in grey, and a small space separates one cell from the next. |
 | `context: 168.2k / 1M (17%)` | Tokens in the context as of the last response, the model's context window, and the percentage used. |
 | `Compact` | Compacts the conversation, the same as `/compact`. A toast reports the result. |
 

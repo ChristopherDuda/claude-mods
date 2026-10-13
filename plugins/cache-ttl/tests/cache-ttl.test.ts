@@ -103,6 +103,11 @@ async function context($: Engine, surface: 'terminal' | 'desktop' = 'terminal', 
   return { hasLabel: label !== undefined, figures: found, isLeftOfCompact: drawn.indexOf('%)') < drawn.indexOf('"Compact"') }
 }
 
+/** How many blocks a piece of the bar holds, whichever glyph the surface draws them with. */
+function blockCount(text: string): number {
+  return text.match(/[\u2588\u25AE]/g)?.length ?? 0
+}
+
 type Line = { minutes: string; color: unknown; filled: number; hasCompact: boolean }
 
 async function line($: Engine, surface: 'terminal' | 'desktop' = 'terminal'): Promise<Line | undefined> {
@@ -115,7 +120,7 @@ async function line($: Engine, surface: 'terminal' | 'desktop' = 'terminal'): Pr
   return {
     minutes: minutes.text.trim(),
     color: minutes.props.color,
-    filled: bar.text.length,
+    filled: blockCount(bar.text),
     hasCompact: compact?.type === 'Button',
   }
 }
@@ -158,22 +163,46 @@ test('the bar drops a cell every 5 minutes and the colors follow the minutes lef
   expect(await line($)).toEqual({ minutes: '0m', color: 'error', filled: 0, hasCompact: true })
 })
 
-test('filled and empty cells are the same glyph, so the bar is to scale in any font', async ($, on) => {
+test('filled and empty cells are the same glyph with a small space between, so the bar is to scale', async ($, on) => {
   rig(on)
   const clock = mock.clock(on, { now: START })
   await step($)
   await clock.set(START + 31 * MINUTE)
 
-  for (const surface of ['terminal', 'desktop'] as const) {
+  const bar = async (surface: 'terminal' | 'desktop') => {
     const ui = await band($, surface)
     const [, minutes, filled, empty] = await ui.findAll({ type: 'Text' })
     await ui.unmount()
     expect(minutes?.text.trim()).toBe('29m')
-    expect(filled?.text).toBe('█'.repeat(6))
-    expect(empty?.text).toBe('█'.repeat(6))
     expect(filled?.props.color).toBe('success')
     expect(empty?.props).toEqual({ dimColor: true })
+    return `${filled?.text}|${empty?.text}`
   }
+
+  // A terminal's narrow glyph leaves the space inside each cell: 12 cells wide, as before.
+  expect(await bar('terminal')).toBe('▮▮▮▮▮▮|▮▮▮▮▮▮')
+  // Elsewhere, full blocks a thin space apart, across the seam too.
+  const thin = '\u2009'
+  const six = Array(6).fill('█').join(thin)
+  expect(await bar('desktop')).toBe(`${six}${thin}|${six}`)
+
+})
+
+test('a full or an empty bar has no stray space at its ends', async ($, on) => {
+  rig(on)
+  const clock = mock.clock(on, { now: START })
+  await step($)
+  const twelve = Array(12).fill('█').join('\u2009')
+  const bar = async () => {
+    const ui = await band($, 'desktop')
+    const [, , filled, empty] = await ui.findAll({ type: 'Text' })
+    await ui.unmount()
+    return `${filled?.text}|${empty?.text}`
+  }
+
+  expect(await bar()).toBe(`${twelve}|`)
+  await clock.set(START + 61 * MINUTE)
+  expect(await bar()).toBe(`|${twelve}`)
 })
 
 test('the next response refills it; a subagent response does not', async ($, on) => {
