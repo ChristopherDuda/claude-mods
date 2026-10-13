@@ -41,6 +41,35 @@ that request goes to, based on whether you're in plan mode.
 | You answered | The answer holds until you enter plan mode again. The next time plan mode ends, it asks again. |
 | You dismissed the dialog, or nobody could be asked (`claude -p`) | Stays on Opus. **Nothing switches without your consent.** |
 
+### Is the switch worth it?
+
+Switching isn't free. The conversation is cached per model, so the first request on Sonnet can't read Opus's
+cache and pays to write the whole conversation again. Sonnet then saves a little on every step. Whether that
+pays off depends on how big the conversation is and how much work follows.
+
+The dialog does the arithmetic for you, using the size of the conversation at that moment:
+
+| Session | What the dialog adds |
+| --- | --- |
+| Billed by the token (API key) | `The conversation is 180k tokens: switching costs about $0.68 now and pays off after about 30 steps.` |
+| On a subscription plan | `The conversation is 180k tokens: switching re-sends it once, which pays off after about 30 steps (estimated from API prices; your plan's limits may weigh the models differently). Limits used: 5-hour 42%, weekly 18%.` |
+
+To give you something to compare that number with, the mod also adds one line to Claude Code's plan-mode
+reminder, asking Claude to end each plan with `Estimated steps: N`. If the plan's estimate is well above the
+dialog's figure, switch; if it's well below, stay on Opus.
+
+Both figures are rough:
+
+- A "step" is assumed to be one tool call that writes about 1,000 tokens and adds about 3,000 to the
+  conversation. Steps that write a lot of code save more.
+- Prices are list prices built into the mod, for Opus 5.5, Opus 5, Sonnet 5.5 and Sonnet 5, with the 1-hour
+  cache. For any other model the dialog asks its plain question.
+- The mod tells a subscription from token billing by whether the session reports plan limits. It doesn't know
+  how your plan weighs Opus against Sonnet, so on a subscription the step count is a guide, not a measurement.
+- Claude's own step estimate is a guess, and tends to run low when tests fail or something unexpected turns up.
+
+Turn all of this off with the `switchGuidance` [option](#options).
+
 ### How it knows you're in plan mode
 
 The mod reads plan mode from three places, so it reacts whether you, Claude, or a reminder changes it:
@@ -146,11 +175,11 @@ Start a new session (terminal or Desktop Code tab), or run `/reload-plugins` in 
 You may see this message after installing. It's expected:
 
 ```
-4 userConfig options not yet set — run /plugin configure opusplan@claude-mods in Claude Code, or pass --config KEY=VALUE.
+5 userConfig options not yet set — run /plugin configure opusplan@claude-mods in Claude Code, or pass --config KEY=VALUE.
 ```
 
-It means you haven't saved your own values for the four [options](#options), so the mod uses their defaults:
-Opus 5.5, Sonnet 5.5, ask before switching, and use Sonnet before the first plan. No action is needed.
+It means you haven't saved your own values for the five [options](#options), so the mod uses their defaults:
+Opus 5.5, Sonnet 5.5, ask before switching, use Sonnet before the first plan, and show switch guidance. No action is needed.
 
 ---
 
@@ -265,6 +294,7 @@ Set these with `/plugin configure opusplan@claude-mods` in a terminal session (i
 | --- | --- | --- |
 | `confirmSwitch` | `true` | Ask before switching when plan mode ends. Set `false` to switch automatically, like the built-in alias. |
 | `executeBeforePlan` | `true` | Before plan mode has been used in a session, send requests to the execute model. Set `false` to leave them on the model you picked until the first plan. |
+| `switchGuidance` | `true` | Show the break-even estimate in the switch dialog, and ask Claude to end each plan with a step estimate. See [Is the switch worth it?](#is-the-switch-worth-it) |
 | `planModel` | `claude-opus-5-5` | Model ID used while planning |
 | `executeModel` | `claude-sonnet-5-5` | Model ID used for execution |
 
@@ -330,7 +360,8 @@ the cloud.
   model actually answering. With the picker on Opus, work outside plan mode still runs on Sonnet; run
   `/opusplan stay` to keep Opus until the next plan, or `/opusplan off` to stop routing for the session.
 - **Switching costs a cache miss.** Each switch between Opus and Sonnet invalidates the prompt cache. The
-  built-in `opusplan` alias pays the same cost.
+  built-in `opusplan` alias pays the same cost. The dialog estimates when it pays off; see
+  [Is the switch worth it?](#is-the-switch-worth-it)
 - **Concurrent subagents.** If a subagent's request arrives while the switch question is open and you take
   longer than about 10 seconds to answer, that one request goes out unchanged (on Opus).
 - **Model IDs are matched exactly.** If you select a model other than the plan or execute model, the mod leaves

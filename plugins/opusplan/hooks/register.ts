@@ -15,6 +15,14 @@ import type { EngineInterface, Register } from 'claude-code'
  *   on the execute model, as the built-in alias does. With "Use the execute
  *   model before planning" off, those requests are left alone instead.
  *
+ * - With "Switch guidance" on, the dialog says what the switch costs: the
+ *   conversation is cached per model, so the execute model reads none of it
+ *   on its first request and pays to write it all again. The dialog gives the
+ *   number of steps after which the cheaper model has earned that back, in
+ *   dollars for a session billed by the token, and beside the plan's limits
+ *   for one on a subscription. Plan mode's reminder also asks the model to end
+ *   its plan with an estimate of the steps, the figure to hold against it.
+ *
  * Only requests already headed for the plan or execute model are rerouted. A
  * subagent pinned to another model (Explore on Haiku, say) and an automatic
  * safety fallback (Opus 4.8, Sonnet 5, ...) pass through unchanged.
@@ -26,6 +34,7 @@ let planModel = 'claude-opus-5-5'
 let executeModel = 'claude-sonnet-5-5'
 let shouldConfirm = true
 let shouldExecuteFirst = true
+let shouldGuide = true
 let isEnabled = true
 let isPlanning = false
 let hasPlanned = false
@@ -43,6 +52,79 @@ function modelName(model: string): string {
   const family = m[1].charAt(0).toUpperCase() + m[1].slice(1)
   return m[3] ? `${family} ${m[2]}.${m[3]}` : `${family} ${m[2]}`
 }
+
+/** List prices in US dollars per million tokens. */
+type Price = { input: number; output: number; cacheRead: number }
+
+const PRICES: Record<string, Price> = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
+  'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2 },
+  'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2 },
+}
+
+/** A write to the 1-hour cache costs twice the input price. */
+const CACHE_WRITE = 2
+/** One step of tool-using work, in tokens: what the model writes, and what the step adds to the conversation. */
+const STEP = { output: 1000, added: 3000 }
+
+type BreakEven = { usd: number; steps: number }
+
+/**
+ * What switching a conversation of `contextTokens` to the execute model costs
+ * at once, and how many steps of work there earn it back; undefined for a
+ * model with no price here, or when the execute model is no cheaper.
+ *
+ * The cost: the execute model writes the conversation to its own cache where
+ * the plan model would have read it from the one it has. The saving, per step:
+ * the step's output and what it adds to the cache, at the price difference.
+ */
+function breakEven(contextTokens: number): BreakEven | undefined {
+  const plan = PRICES[normalize(planModel)]
+  const execute = PRICES[normalize(executeModel)]
+  if (!plan || !execute) return undefined
+  const usd = (contextTokens * (CACHE_WRITE * execute.input - plan.cacheRead)) / 1e6
+  const perStep =
+    (STEP.output * (plan.output - execute.output) + STEP.added * CACHE_WRITE * (plan.input - execute.input)) / 1e6
+  if (!(usd > 0) || !(perStep > 0)) return undefined
+  const steps = Math.ceil(usd / perStep)
+  // An estimate from an assumed step: not worth more than the nearest five.
+  return { usd, steps: steps < 20 ? steps : Math.round(steps / 5) * 5 }
+}
+
+const LIMIT_NAMES: Record<string, string> = { five_hour: '5-hour', seven_day: 'weekly' }
+
+/**
+ * A sentence or two for the dialog on what the switch costs this session, or
+ * '' with nothing to go on (no response yet, a model with no price here).
+ *
+ * A session on a subscription reports its plan's limit windows; one billed by
+ * the token reports none. The first is told the steps and how much of each
+ * limit is used, the dollar figures meaning nothing to it; the second the cost.
+ */
+async function guidance($: EngineInterface): Promise<string> {
+  const usage = await $.session.usage().catch(() => undefined)
+  const tokens = usage?.context.tokens
+  if (usage === undefined || tokens === undefined) return ''
+  const cost = breakEven(tokens)
+  if (!cost) return ''
+
+  const size = `${Math.round(tokens / 1000)}k tokens`
+  const limits = usage.rateLimits.filter(limit => limit.kind in LIMIT_NAMES)
+  if (limits.length === 0) {
+    return ` The conversation is ${size}: switching costs about $${cost.usd.toFixed(2)} now and pays off after about ${cost.steps} steps.`
+  }
+  const used = limits.map(limit => `${LIMIT_NAMES[limit.kind]} ${Math.round(limit.percentUsed)}%`).join(', ')
+  return (
+    ` The conversation is ${size}: switching re-sends it once, which pays off after about ${cost.steps} steps` +
+    ` (estimated from API prices; your plan's limits may weigh the models differently). Limits used: ${used}.`
+  )
+}
+
+/** Added to plan mode's reminder, so a plan ends with the figure the dialog's is held against. */
+const ESTIMATE_NOTE =
+  '\n\nEnd your plan with one line of the form "Estimated steps: N", where N is your best estimate of how many ' +
+  'tool calls carrying out the plan will take, counting reads, edits, commands and likely fixes.'
 
 function isManaged(model: string): boolean {
   const m = normalize(model)
@@ -78,7 +160,7 @@ async function runAsk($: EngineInterface): Promise<void> {
   let answer = ''
   try {
     answer = await $.ui.ask(
-      `Plan mode is over. Switch from ${modelName(planModel)} to ${modelName(executeModel)} to carry it out?`,
+      `Plan mode is over. Switch from ${modelName(planModel)} to ${modelName(executeModel)} to carry it out?${shouldGuide ? await guidance($) : ''}`,
       { header: 'opusplan', options: [switchLabel, stayLabel] },
     )
   } catch {
@@ -101,6 +183,7 @@ export const register: Register = (on, options) => {
   if (typeof options.executeModel === 'string' && options.executeModel) executeModel = options.executeModel
   if (typeof options.confirmSwitch === 'boolean') shouldConfirm = options.confirmSwitch
   if (typeof options.executeBeforePlan === 'boolean') shouldExecuteFirst = options.executeBeforePlan
+  if (typeof options.switchGuidance === 'boolean') shouldGuide = options.switchGuidance
 
   // --- Where plan mode is read from ---------------------------------------
 
@@ -114,7 +197,11 @@ export const register: Register = (on, options) => {
   on('prompt.attachment', async ($, e, next) => {
     if (e.type === 'plan_mode' || e.type === 'plan_mode_reentry') setPlanning($, true)
     else if (e.type === 'plan_mode_exit') setPlanning($, false)
-    return next(e)
+    const result = await next(e)
+    // The whole reminder, not the one line that restates it between two.
+    const isFull = e.type === 'plan_mode_reentry' || (e.type === 'plan_mode' && e.detail?.reminder !== 'sparse')
+    if (!shouldGuide || !shouldConfirm || !isFull || result.text === null) return result
+    return { ...result, text: result.text + ESTIMATE_NOTE }
   })
 
   // Entering or leaving plan mode mid-turn: after an approved plan the same
