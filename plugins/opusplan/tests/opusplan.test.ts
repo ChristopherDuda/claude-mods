@@ -260,3 +260,89 @@ test('the footer says which model is answering, on terminal and desktop', async 
   await prompt($, 'default')
   expect(await draw('terminal')).toContain('plan done · switch pending')
 })
+
+type Usage = { context: { tokens?: number; window: number }; rateLimits: { kind: string; percentUsed: number }[] }
+
+/** Answers `$.session.usage()` beneath the plugin, as a session with this context and these limit windows. */
+function usage(on: On, value: Usage): void {
+  on('session.usage', async () => ({ value: { startedAt: 0, ...value } }) as never)
+}
+
+async function planThenLeave($: Engine): Promise<void> {
+  await prompt($, 'plan')
+  await prompt($, 'default')
+  await step($, OPUS)
+}
+
+test('billed by the token, the dialog gives the cost of the switch and the steps that earn it back', async ($, on) => {
+  const r = rig(on, SWITCH)
+  usage(on, { context: { tokens: 180_000, window: 1_000_000 }, rateLimits: [] })
+  await planThenLeave($)
+  expect(r.asks[0]).toContain('to carry it out?')
+  expect(r.asks[0]).toContain(
+    'The conversation is 180k tokens: switching costs about $0.68 now and pays off after about 30 steps.',
+  )
+  expect(r.models.at(-1)).toBe(SONNET)
+})
+
+test('on a subscription, the dialog gives the steps and the plan limits used, and no dollars', async ($, on) => {
+  const r = rig(on, STAY)
+  usage(on, {
+    context: { tokens: 40_000, window: 1_000_000 },
+    rateLimits: [
+      { kind: 'five_hour', percentUsed: 41.6 },
+      { kind: 'seven_day', percentUsed: 18 },
+    ],
+  })
+  await planThenLeave($)
+  expect(r.asks[0]).toContain('The conversation is 40k tokens: switching re-sends it once, which pays off after about 7 steps')
+  expect(r.asks[0]).toContain("your plan's limits may weigh the models differently")
+  expect(r.asks[0]).toContain('Limits used: 5-hour 42%, weekly 18%.')
+  expect(r.asks[0]).not.toContain('$')
+  expect(r.models.at(-1)).toBe(OPUS)
+})
+
+test('with nothing to go on, the dialog asks its plain question', async ($, on) => {
+  const r = rig(on, SWITCH)
+  usage(on, { context: { window: 1_000_000 }, rateLimits: [] })
+  await planThenLeave($)
+  expect(r.asks[0]).toMatch(/to carry it out\?$/)
+})
+
+test(
+  'a model with no price here gets the plain question',
+  { options: { executeModel: 'claude-sonnet-9' } },
+  async ($, on) => {
+    const r = rig(on, 'Switch to Sonnet 9')
+    usage(on, { context: { tokens: 180_000, window: 1_000_000 }, rateLimits: [] })
+    await planThenLeave($)
+    expect(r.asks[0]).toMatch(/to carry it out\?$/)
+  },
+)
+
+const attachment = (type: string, reminder?: 'full' | 'sparse') =>
+  ({
+    type,
+    text: 'the reminder',
+    origin: { kind: 'engine' },
+    detail: { ...(reminder ? { reminder } : {}), planFilePath: '/p.md', hasPlan: false },
+  }) as never
+
+test("plan mode's full reminder asks for a step estimate; the short one and the exit note do not", async ($, on) => {
+  rig(on)
+  const full = await $.prompt.attachment(attachment('plan_mode', 'full'))
+  expect(full.text).toContain('the reminder')
+  expect(full.text).toContain('End your plan with one line of the form "Estimated steps: N"')
+  expect((await $.prompt.attachment(attachment('plan_mode_reentry'))).text).toContain('Estimated steps: N')
+  expect((await $.prompt.attachment(attachment('plan_mode', 'sparse'))).text).toBe('the reminder')
+  expect((await $.prompt.attachment(attachment('plan_mode_exit'))).text).toBe('the reminder')
+})
+
+test('with "Switch guidance" off, the dialog and the reminder are as the engine has them', { options: { switchGuidance: false } }, async ($, on) => {
+  const r = rig(on, SWITCH)
+  usage(on, { context: { tokens: 180_000, window: 1_000_000 }, rateLimits: [] })
+  expect((await $.prompt.attachment(attachment('plan_mode', 'full'))).text).toBe('the reminder')
+  await prompt($, 'default')
+  await step($, OPUS)
+  expect(r.asks[0]).toMatch(/to carry it out\?$/)
+})
