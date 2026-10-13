@@ -54,7 +54,7 @@ async function prompt($: Engine, mode: string): Promise<void> {
   await $.classic.UserPromptSubmit({ prompt: 'hi', permission_mode: mode } as never)
 }
 
-test('before plan mode is used, requests go to Sonnet and nothing is asked', async ($, on) => {
+test('with "Use the execute model before planning" on, requests go to Sonnet before any plan, unasked', { options: { executeBeforePlan: true } }, async ($, on) => {
   const r = rig(on)
   await prompt($, 'default')
   await step($, OPUS)
@@ -66,7 +66,7 @@ test('before plan mode is used, requests go to Sonnet and nothing is asked', asy
   expect(r.asks.length).toBe(0)
 })
 
-test('a session on Opus plans on Opus and asks only once the plan is over', async ($, on) => {
+test('with it on, a session on Opus plans on Opus and asks only once the plan is over', { options: { executeBeforePlan: true } }, async ($, on) => {
   const r = rig(on, SWITCH)
   await prompt($, 'default')
   await step($, OPUS)
@@ -81,7 +81,7 @@ test('a session on Opus plans on Opus and asks only once the plan is over', asyn
   expect(r.models.at(-1)).toBe(SONNET)
 })
 
-test('/opusplan stay keeps Opus before any plan, and /opusplan says which model is answering', async ($, on) => {
+test('with it on, /opusplan stay keeps Opus before any plan, and /opusplan says which model is answering', { options: { executeBeforePlan: true } }, async ($, on) => {
   const r = rig(on)
   await prompt($, 'default')
   expect(JSON.stringify(await $.command.run({ command: 'opusplan', args: '' } as never))).toContain(
@@ -94,8 +94,7 @@ test('/opusplan stay keeps Opus before any plan, and /opusplan says which model 
 })
 
 test(
-  'with "Use the execute model before planning" off, requests are left alone until the first plan',
-  { options: { executeBeforePlan: false } },
+  'before plan mode is used, requests are left alone and nothing is asked',
   async ($, on) => {
     const r = rig(on)
     await prompt($, 'default')

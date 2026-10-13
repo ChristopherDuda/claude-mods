@@ -11,6 +11,8 @@ choose whether to switch to Sonnet or stay on Opus.
 ## Contents
 
 - [How it works](#how-it-works)
+  - [Starting plan mode](#starting-plan-mode)
+  - [Is the switch worth it?](#is-the-switch-worth-it)
 - [Requirements](#requirements)
 - [Before you install: trust](#before-you-install-trust)
 - [Install from GitHub](#install-from-github)
@@ -35,11 +37,51 @@ that request goes to, based on whether you're in plan mode.
 
 | Situation | What the mod does |
 | --- | --- |
-| Plan mode not used yet this session | Requests go to **Sonnet 5.5**, with no question: there's no plan to carry out yet. So you can leave the model picker on Opus and still do everyday work on Sonnet. (Turn this off with the `executeBeforePlan` [option](#options).) |
+| Plan mode not used yet this session | Nothing. Requests go to whatever the model picker says, so with the picker on Opus you work on Opus until a plan ends. (To use Sonnet from the start instead, turn on the `executeBeforePlan` [option](#options).) |
 | Plan mode is on | Every request, including subagents', goes to **Opus 5.5**. No question asked. |
 | Plan mode ends (plan approved, or Shift+Tab out) | Before the next request goes out, a dialog asks: **Switch to Sonnet 5.5** or **Stay on Opus 5.5**. |
 | You answered | The answer holds until you enter plan mode again. The next time plan mode ends, it asks again. |
 | You dismissed the dialog, or nobody could be asked (`claude -p`) | Stays on Opus. **Nothing switches without your consent.** |
+
+### Starting plan mode
+
+The mod does nothing until you use plan mode, so it helps to know what plan mode is and how to turn it on.
+
+**Plan mode and auto mode are settings of the same control.** Claude Code has one mode selector, and a session
+is in exactly one mode at a time:
+
+| Mode | What Claude may do |
+| --- | --- |
+| Default (ask) | Works, and asks you before editing files or running commands. |
+| Accept edits | Edits files without asking; still asks before running commands. |
+| Auto | Works without asking; a safety check reviews risky actions. |
+| **Plan** | **Reads and researches only. Changes nothing, and ends by proposing a plan for you to approve.** |
+
+So they do different jobs, as the names suggest: the first three set how much Claude asks before acting, and
+plan mode stops it acting at all until you've agreed to a plan. But because they share one selector, **a
+session in auto mode is not in plan mode**, and a session that stays in auto mode never triggers this mod.
+
+**To start plan mode:**
+
+- **Desktop app:** choose **Plan** in the mode selector next to the message box, then send your prompt.
+- **Terminal:** press **Shift+Tab** until the footer shows plan mode, then send your prompt. To start a session
+  already in plan mode, run `claude --permission-mode plan`.
+- **Every session:** set `"permissions": { "defaultMode": "plan" }` in your Claude Code settings to make plan
+  mode the starting mode.
+- **Ask for it:** Claude can enter plan mode itself when you say something like "plan this before changing
+  anything". It doesn't do this reliably unprompted, so use the selector when you want to be sure.
+
+**To leave plan mode:** approve the plan Claude presents. Claude Code then asks how you want to carry it out
+and moves the session to a working mode. Changing the selector away from Plan yourself also ends it. Either
+way, this is the moment the mod asks whether to switch to Sonnet.
+
+A typical session with the mod:
+
+1. Pick **Plan** and describe the task. The spinner shows `Opus 5.5 · planning`.
+2. Read the plan, including its `Estimated steps: N` line, and approve it.
+3. Answer the mod's question: **Switch to Sonnet 5.5** or **Stay on Opus 5.5**.
+4. Claude carries out the plan in the working mode you chose (auto, for example).
+5. For the next piece of work that needs thinking through, pick **Plan** again.
 
 ### Is the switch worth it?
 
@@ -179,7 +221,7 @@ You may see this message after installing. It's expected:
 ```
 
 It means you haven't saved your own values for the five [options](#options), so the mod uses their defaults:
-Opus 5.5, Sonnet 5.5, ask before switching, use Sonnet before the first plan, and show switch guidance. No action is needed.
+Opus 5.5, Sonnet 5.5, ask before switching, leave requests alone before the first plan, and show switch guidance. No action is needed.
 
 ---
 
@@ -251,8 +293,8 @@ any reply confirms it's loaded and running:
 
 | Reply | Meaning |
 | --- | --- |
-| `opusplan: Executing on Sonnet 5.5; plan mode will use Opus 5.5.` | Loaded and on. Plan mode not used yet; routing to Sonnet. |
-| `opusplan: Waiting for plan mode; requests are untouched until then.` | Loaded and on, with `executeBeforePlan` off. Plan mode not used yet. |
+| `opusplan: Waiting for plan mode; requests are untouched until then.` | Loaded and on. Plan mode not used yet. |
+| `opusplan: Executing on Sonnet 5.5; plan mode will use Opus 5.5.` | Loaded and on, with `executeBeforePlan` on. Plan mode not used yet; routing to Sonnet. |
 | `opusplan: Planning on Opus 5.5.` | Routing to Opus. |
 | `opusplan: Plan finished; will ask before switching to Sonnet 5.5.` | The question appears before the next request. |
 | `opusplan: Executing on Sonnet 5.5.` | Routing to Sonnet. |
@@ -293,7 +335,7 @@ Set these with `/plugin configure opusplan@claude-mods` in a terminal session (i
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `confirmSwitch` | `true` | Ask before switching when plan mode ends. Set `false` to switch automatically, like the built-in alias. |
-| `executeBeforePlan` | `true` | Before plan mode has been used in a session, send requests to the execute model. Set `false` to leave them on the model you picked until the first plan. |
+| `executeBeforePlan` | `false` | Set `true` to send requests to the execute model before plan mode has been used in a session, with no question, like the built-in alias. By default they stay on the model you picked until a plan ends. |
 | `switchGuidance` | `true` | Show the break-even estimate in the switch dialog, and ask Claude to end each plan with a step estimate. See [Is the switch worth it?](#is-the-switch-worth-it) |
 | `planModel` | `claude-opus-5-5` | Model ID used while planning |
 | `executeModel` | `claude-sonnet-5-5` | Model ID used for execution |
@@ -357,8 +399,7 @@ the cloud.
 ## Limitations
 
 - **The model picker doesn't change.** It keeps showing the model you selected. The footer and spinner show the
-  model actually answering. With the picker on Opus, work outside plan mode still runs on Sonnet; run
-  `/opusplan stay` to keep Opus until the next plan, or `/opusplan off` to stop routing for the session.
+  model actually answering.
 - **Switching costs a cache miss.** Each switch between Opus and Sonnet invalidates the prompt cache. The
   built-in `opusplan` alias pays the same cost. The dialog estimates when it pays off; see
   [Is the switch worth it?](#is-the-switch-worth-it)
@@ -366,7 +407,7 @@ the cloud.
   longer than about 10 seconds to answer, that one request goes out unchanged (on Opus).
 - **Model IDs are matched exactly.** If you select a model other than the plan or execute model, the mod leaves
   it alone. Update the [options](#options) when new model versions ship.
-- **State is per session.** A new session starts fresh: routing on, plan mode not yet used, so on Sonnet.
+- **State is per session.** A new session starts fresh: routing on, plan mode not yet used.
 
 ---
 
