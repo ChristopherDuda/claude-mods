@@ -69,6 +69,13 @@ function fill(context: SessionContextUsage | undefined): Fill | undefined {
   }
 }
 
+/**
+ * One cell of the bar, filled or empty: the same glyph in another color. A
+ * surface that draws in a proportional font gives `█` and `░` different
+ * widths, so a bar of both does not show the share its cells stand for.
+ */
+const CELL = '█'
+
 const CACHE_LABEL = 'cache: '
 const CONTEXT_LABEL = 'context: '
 /** Cells between the line's parts. */
@@ -222,8 +229,8 @@ export const register: Register = on => {
         <Box>
           <Text dimColor>{CACHE_LABEL}</Text>
           <Text color={color}>{`${minutes}m `}</Text>
-          <Text color={color}>{'█'.repeat(filled)}</Text>
-          <Text dimColor>{'░'.repeat(cells - filled)}</Text>
+          <Text color={color}>{CELL.repeat(filled)}</Text>
+          <Text dimColor>{CELL.repeat(cells - filled)}</Text>
         </Box>
         <Box gap={GAP}>
           {context !== undefined && figures !== undefined ? (
