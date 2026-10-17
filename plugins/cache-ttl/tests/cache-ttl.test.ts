@@ -42,8 +42,13 @@ function rig(on: On): Rig {
     }
     return result
   })
-  on('session.compact', async (): Promise<any> => {
+  // /compact, run as the person typing it would run it.
+  on('command.run', { command: 'compact' }, async () => {
     seen.compactions += 1
+    return { text: 'Compacted' } as never
+  })
+  on('ui.log', async () => ({ value: undefined }) as never)
+  on('session.compact', async (): Promise<any> => {
     return { messages: [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }], tokensBefore: 120_000, tokensAfter: 8_000 }
   })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e) => {
@@ -242,7 +247,7 @@ test('a resumed session picks up from its last main-thread response', async ($, 
   expect(await line($)).toMatchObject({ minutes: '40m', color: 'success', filled: 8 })
 })
 
-test('Compact compacts the conversation and refills the bar', async ($, on) => {
+test('Compact runs /compact and refills the bar', async ($, on) => {
   const r = rig(on)
   const clock = mock.clock(on, { now: START })
   await step($)
@@ -254,8 +259,20 @@ test('Compact compacts the conversation and refills the bar', async ($, on) => {
     await ui.unmount()
   }
   expect(r.compactions).toBe(2)
-  expect(r.toasts.at(-1)).toBe('Compacted: 120k → 8k tokens')
+  expect(r.toasts.at(-1)).toBe('Compacting the conversation…')
   expect(await line($)).toMatchObject({ minutes: '60m', color: 'success', filled: 12 })
+})
+
+test('mid-turn, Compact says it will run once the turn finishes', async ($, on) => {
+  const r = rig(on)
+  mock.clock(on, { now: START })
+  await step($)
+  const props = { ...PROPS, isWorking: true }
+  const ui = await $.ui.mount({ plugin: 'cache-ttl', surface: 'desktop', component: 'AbovePrompt', props } as never)
+  await ui.press({ key: 'compact' })
+  await ui.unmount()
+  expect(r.toasts[0]).toBe('Compact will run once the current turn finishes')
+  expect(r.compactions).toBe(1)
 })
 
 test('the context figures sit left of Compact, on terminal and desktop', async ($, on) => {

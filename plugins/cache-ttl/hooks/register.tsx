@@ -216,23 +216,18 @@ export const register: Register = on => {
             : undefined
 
     const compact = async () => {
+      // Run /compact itself, as if typed: queued until the session is idle, with
+      // its own lines in the transcript.
+      $.ui.toast(
+        e.props.isWorking ? 'Compact will run once the current turn finishes' : 'Compacting the conversation…',
+      )
       try {
-        $.ui.toast('Compacting the conversation…')
-        const result = await $.session.compact()
-        if (result.skip !== undefined) {
-          $.ui.toast(`Not compacted: ${result.skip}`)
-          return
-        }
-        // A plugin's own call passes its own `session.compact` hook by.
+        await $.command.run({ command: 'compact', args: '' })
         await touch($)
-        if (result.tokensBefore !== undefined && result.tokensAfter !== undefined) {
-          const k = (tokens: number) => `${Math.round(tokens / 1000)}k`
-          $.ui.toast(`Compacted: ${k(result.tokensBefore)} → ${k(result.tokensAfter)} tokens`)
-        } else {
-          $.ui.toast('Compacted')
-        }
-      } catch {
-        $.ui.toast('Compact is available once the current turn finishes')
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        $.ui.log(`cache-ttl: /compact failed: ${reason}`, { to: 'debug' })
+        $.ui.toast(`Couldn't compact: ${reason}`)
       }
     }
 
