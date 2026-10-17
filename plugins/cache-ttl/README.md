@@ -20,7 +20,7 @@ tells you how close that is, and the button lets you shrink the conversation fir
 | `42m` | Minutes until the cache expires. |
 | The bar | Time remaining. Full when the cache is refreshed, then one cell less every 5 minutes (12 cells for 60 minutes). The cells used up stay on the bar in grey, and a small space separates one cell from the next. |
 | `context: 168.2k / 1M (17%)` | Tokens in the context as of the last response, the model's context window, and the percentage used. |
-| `Compact` | Compacts the conversation, the same as `/compact`. A toast reports the result. |
+| `Compact` | Runs `/compact`, exactly as if you typed it. Its output appears in the transcript. |
 
 The minutes and the bar change color together:
 
@@ -75,7 +75,8 @@ and uninstalling.
   for example).
 - Subagents keep caches of their own, which the line doesn't track.
 - The window is read with the `tail` command, so on Windows the mod always assumes 60 minutes.
-- Compact can't run while a turn is in progress. A toast says so if you click it then.
+- Clicked while Claude is working, Compact waits and runs `/compact` once the current turn finishes. A toast
+  says so.
 - The context figures are the ones the status line shows: the size of the last response's input. They don't
   move while you type, only when a response or a compaction comes back.
 - The width check assumes the terminal's `[ Compact ]` button. Other surfaces draw the button differently, so
