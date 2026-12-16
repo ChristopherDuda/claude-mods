@@ -152,9 +152,43 @@ claude-mods/
    claude plugin test plugins/<mod-name>       # its tests
    ```
 
-4. **Add a row** to the [Available mods](#available-mods) table, then commit and push.
+4. **Add a row** to the [Available mods](#available-mods) table, then commit on a branch and open a pull request
+   (see [Changing the repository](#changing-the-repository)).
 
 ### Releasing a change to an existing mod
 
 Bump `version` in that mod's `plugins/<mod-name>/.claude-plugin/plugin.json` with every change. Installs use the
 version to tell that an update is available. Keep `version` out of the marketplace entry, so the two can't disagree.
+
+---
+
+## Changing the repository
+
+Anyone can read and install from this repository. Only its collaborators can change it, and every change to
+`main` goes through a pull request. A ruleset, [Protect main](https://github.com/ChristopherDuda/claude-mods/rules/29719809),
+enforces this on the default branch:
+
+| Rule | What it means |
+| --- | --- |
+| Require a pull request | No direct pushes to `main`. A pull request needs **1 approval** to merge, and an approval is dismissed when new commits are pushed to the pull request. |
+| Block force pushes | `main`'s history can't be rewritten. |
+| Restrict deletions | `main` can't be deleted. |
+
+**Bypass:** repository admins (the owner) may bypass the rules, **through pull requests only**. The owner can
+merge their own pull request without an approval (`gh pr merge <number> --admin`), but direct and force pushes
+to `main` are blocked for everyone.
+
+The usual flow:
+
+```bash
+git checkout -b <short-branch-name>
+# make the change, bump the mod's version, run validate and test
+git commit -am "<mod>: what changed"
+git push -u origin <short-branch-name>
+gh pr create --base main
+```
+
+Then ask the owner to review. Once the pull request is approved and merged, update your installed copy with
+the commands under [Update and remove](#update-and-remove).
+
+To change the ruleset: GitHub › the repository › **Settings › Rules › Rulesets › Protect main**.
