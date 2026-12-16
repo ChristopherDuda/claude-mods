@@ -86,9 +86,43 @@ claude --plugin-dir ~/claude-mods/plugins/cache-ttl
 
 ## Update and remove
 
+### Update a mod to the latest version
+
+Run these in your **Terminal**. They work the same whether you installed the mod yourself or your
+organization's managed settings installed it.
+
+```bash
+claude plugin marketplace update claude-mods
+claude plugin update <mod-name>@claude-mods
+```
+
+The first command fetches the latest version of the repository; without it, the second can report that the mod
+is already at the latest version. Then start a new Claude Code session: sessions already open keep the old
+version until they restart (in the terminal, `/reload-plugins` reloads an open session instead).
+
+To check, run `claude plugin list`: the mod should show the version in its
+`plugins/<mod-name>/.claude-plugin/plugin.json` on `main`.
+
+To get updates without running these: `/plugin` › **Marketplaces** › `claude-mods` › **Enable
+auto-update** in a terminal session.
+
+#### If the update fails
+
+| What you see | What to do |
+| --- | --- |
+| `Marketplace 'claude-mods' not found` | The marketplace was never added on this computer. Run `claude plugin marketplace add ChristopherDuda/claude-mods`, then the update commands. |
+| `Plugin "<mod-name>" not found in marketplace "claude-mods"`, although the marketplace is listed | Two settings name `claude-mods` with different sources, typically a local folder in your own settings and GitHub in your organization's managed settings, and Claude Code loads neither. Re-add it from GitHub so they agree: `claude plugin marketplace remove claude-mods`, then `claude plugin marketplace add ChristopherDuda/claude-mods`, then `claude plugin install <mod-name>@claude-mods`. |
+| The mod is installed but nothing shows | Check that you're signed in to the account the mod was installed for (`/status`): a mod that comes from an organization's managed settings is only enabled while you're signed in to that organization's account. |
+
+Some mods do more on newer Claude Code; the mod's own README says which version it needs. Check yours with
+`claude --version` and upgrade the terminal with `claude update`. The Desktop app updates itself (`/status` in
+a Code-tab session shows its version).
+
+### All commands
+
 | Task | Command |
 | --- | --- |
-| Update one mod | `claude plugin update <mod-name>@claude-mods` |
+| Update one mod | `claude plugin marketplace update claude-mods`, then `claude plugin update <mod-name>@claude-mods` |
 | Refresh the list of mods (after new ones are added) | `claude plugin marketplace update claude-mods` |
 | Update automatically | `/plugin` › **Marketplaces** › `claude-mods` › **Enable auto-update** |
 | Disable a mod | `claude plugin disable <mod-name>@claude-mods` |
