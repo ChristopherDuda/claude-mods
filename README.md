@@ -6,7 +6,6 @@ A collection of Claude Code **mods and plugins**, published as a single plugin m
 
 | Mod | What it does | Docs |
 | --- | --- | --- |
-| `opusplan` | Plans with Opus, then asks before switching to Sonnet to execute. Recreates the `opusplan` model alias, including in the Desktop app's Code tab. | [plugins/opusplan](plugins/opusplan/README.md) |
 | `cache-ttl` | Shows the time left on the session's prompt cache and how full the context window is above the prompt, with a Compact button. | [plugins/cache-ttl](plugins/cache-ttl/README.md) |
 
 ---
@@ -46,14 +45,14 @@ claude plugin install <mod-name> --marketplace ChristopherDuda/claude-mods
 For example:
 
 ```bash
-claude plugin install opusplan --marketplace ChristopherDuda/claude-mods
+claude plugin install cache-ttl --marketplace ChristopherDuda/claude-mods
 ```
 
 ### Add the marketplace once, then install any mod
 
 ```bash
 claude plugin marketplace add ChristopherDuda/claude-mods
-claude plugin install opusplan@claude-mods
+claude plugin install cache-ttl@claude-mods
 ```
 
 After the marketplace is added, every mod in it shows up in `/plugin` › **Discover** (terminal) and in the
@@ -79,7 +78,7 @@ Use this if you have the repository on disk (a clone or a zip).
 ```bash
 git clone https://github.com/ChristopherDuda/claude-mods.git ~/claude-mods   # or unzip so the files land in ~/claude-mods
 claude plugin marketplace add ~/claude-mods
-claude plugin install opusplan@claude-mods
+claude plugin install cache-ttl@claude-mods
 claude plugin list
 ```
 
@@ -89,7 +88,7 @@ is: the marketplace points at it.
 To try a mod for one session without installing it:
 
 ```bash
-claude --plugin-dir ~/claude-mods/plugins/opusplan
+claude --plugin-dir ~/claude-mods/plugins/cache-ttl
 ```
 
 ---
@@ -116,25 +115,16 @@ claude-mods/
 ├── .claude-plugin/
 │   └── marketplace.json      # the marketplace: one entry per mod
 ├── plugins/
-│   ├── cache-ttl/
-│   │   ├── .claude-plugin/
-│   │   │   └── plugin.json
-│   │   ├── hooks/
-│   │   │   ├── hooks.json
-│   │   │   └── register.tsx
-│   │   ├── tests/
-│   │   │   └── cache-ttl.test.ts
-│   │   ├── types/
-│   │   │   └── index.d.ts    # only for a mod that keeps values in $.state
-│   │   └── README.md
-│   └── opusplan/             # one folder per mod, each a complete plugin
+│   └── cache-ttl/            # one folder per mod, each a complete plugin
 │       ├── .claude-plugin/
 │       │   └── plugin.json
 │       ├── hooks/
 │       │   ├── hooks.json
-│       │   └── register.ts
+│       │   └── register.tsx
 │       ├── tests/
-│       │   └── opusplan.test.ts
+│       │   └── cache-ttl.test.ts
+│       ├── types/
+│       │   └── index.d.ts    # only for a mod that keeps values in $.state
 │       └── README.md
 ├── .gitignore
 └── README.md
