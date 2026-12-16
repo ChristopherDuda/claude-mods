@@ -6,7 +6,7 @@ A collection of Claude Code **mods and plugins**, published as a single plugin m
 
 | Mod | What it does | Docs |
 | --- | --- | --- |
-| `cache-ttl` | Shows the time left on the session's prompt cache and how full the context window is above the prompt, with a Compact button. | [plugins/cache-ttl](plugins/cache-ttl/README.md) |
+| `cache-ttl` | Shows the time left on the session's prompt cache and how full the context window (or the auto-compact limit) is above the prompt, with a Compact button when auto-compact is off. | [plugins/cache-ttl](plugins/cache-ttl/README.md) |
 
 ---
 

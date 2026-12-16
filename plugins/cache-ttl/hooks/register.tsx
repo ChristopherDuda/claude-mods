@@ -1,28 +1,35 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, Timer } from 'claude-code'
 
-import type { WindowMin } from '../types'
+import type { AutoCompact, WindowMin } from '../types'
 
 /**
  * The prompt cache's time to live and the context window's fill, as a line
  * above the prompt:
  *
- *   cache: 42m ▮▮▮▮▮▮▮▮▮▮▮▮          context: 168.2k / 1M (17%)  [ Compact ]
+ *   cache: 42m ▮▮▮▮▮▮▮▮▮▮▮▮          context: 168.2K / 1M (17%)  [ Compact ]
+ *   cache: 42m ▮▮▮▮▮▮▮▮▮▮▮▮                auto-compact: 142.8K / 400K (36%)
  *
- * The engine does not expose the cache's expiry, so it is timed from here: every
- * response in the main conversation refreshes the cache, and the entry then
- * lives for the window its tokens were written with (1 hour or 5 minutes).
- * Which window that is comes from the transcript, where each response's usage
- * records `ephemeral_1h_input_tokens` and `ephemeral_5m_input_tokens`.
+ * The cache's expiry and lifetime (1 hour or 5 minutes) are the engine's own
+ * (`promptCache`): each request of the main conversation moves them.
  *
- * - Hidden until the session's first response; a resumed session picks up from
- *   the last response in its transcript.
+ * Where the engine reports none (a release before it did, or a resumed session
+ * before its first response) the cache is timed from here instead: every
+ * response in the main conversation refreshes it, and the entry then lives for
+ * the window its tokens were written with, read off the transcript, where each
+ * response's usage records `ephemeral_1h_input_tokens` and
+ * `ephemeral_5m_input_tokens`. A resumed session picks up from the last
+ * response in its transcript.
+ *
+ * - Hidden until the session's first response (a resumed session's counts).
  * - The number and bar are green from full down to a quarter of the window
  *   (60 to 15 minutes), yellow down to a twelfth (15 to 5), red below that.
  * - Once expired it stays up as a red `0m` with an empty bar.
- * - The context figures are the status line's, as of the last response: green
- *   under half the window, yellow from half, red above 80%. Where the line is
- *   too narrow for them they shorten to `168.2k (17%)`, then go.
+ * - The context figures are the status line's, as of the last response. With
+ *   auto-compact off: against the model's window, green under half, yellow
+ *   from half, red above 80%, beside a Compact button. With it on: against the
+ *   auto-compact limit, green under 75%, yellow from 75%, red from 90%, and no
+ *   button. Where the line is too narrow they shorten to `168.2K (17%)`, then go.
  */
 
 const MINUTE = 60_000
@@ -32,8 +39,32 @@ const TAIL_BYTES = 400_000
 
 const touchedAt = atom({ plugin: 'cache-ttl', key: 'touchedAt' } as const, null)
 const windowMin = atom({ plugin: 'cache-ttl', key: 'windowMin' } as const, 60)
+const autoCompact = atom({ plugin: 'cache-ttl', key: 'autoCompact' } as const, null)
 
-type Gauge = { minutes: number; filled: number; cells: number; color: 'success' | 'warning' | 'error' }
+/**
+ * `$.session.usage()`'s `promptCache`, as far as the line reads it. Spelled out
+ * here, not imported, so the module still type-checks against a release that
+ * has none.
+ */
+type PromptCache = { ttl: '1h' | '5m'; expiresAt?: number }
+
+type Color = 'success' | 'warning' | 'error'
+type Gauge = { minutes: number; filled: number; cells: number; color: Color }
+
+/** Time left on the cache and its window: the engine's figures, else the fallback timer's. */
+async function remaining(
+  $: EngineInterface,
+  cache: PromptCache | undefined,
+): Promise<{ leftMs: number; window: WindowMin } | undefined> {
+  const now = await $.clock.now()
+  if (cache !== undefined) {
+    return { window: cache.ttl === '1h' ? 60 : 5, leftMs: cache.expiresAt === undefined ? 0 : cache.expiresAt - now }
+  }
+  const at = await read($, touchedAt)
+  if (at === null) return undefined
+  const window = await read($, windowMin)
+  return { window, leftMs: at + window * MINUTE - now }
+}
 
 /** The line's figures, `leftMs` before the entry lapses. */
 function gauge(leftMs: number, window: WindowMin): Gauge {
@@ -49,24 +80,52 @@ function gauge(leftMs: number, window: WindowMin): Gauge {
   }
 }
 
-type Fill = { full: string; short: string; color: Gauge['color'] }
+type Fill = { label: string; full: string; short: string; color: Color }
 
-/** 1000000 -> "1M", 1500000 -> "1.5M", 200000 -> "200k" */
-function windowSize(tokens: number): string {
-  const [size, unit] = tokens >= 1_000_000 ? [tokens / 1_000_000, 'M'] : [tokens / 1000, 'k']
-  return `${Number(size.toFixed(1))}${unit}`
+/** 1000000 -> "1M", 1500000 -> "1.5M", 200000 -> "200K" */
+function size(tokens: number): string {
+  const [amount, unit] = tokens >= 1_000_000 ? [tokens / 1_000_000, 'M'] : [tokens / 1000, 'K']
+  return `${Number(amount.toFixed(1))}${unit}`
 }
 
-/** The context figures, or undefined before a response has reported any. */
-function fill(context: SessionContextUsage | undefined): Fill | undefined {
+/**
+ * The context figures, or undefined before a response has reported any: against
+ * the auto-compact limit when auto-compact is on, else the model's window.
+ */
+function fill(context: SessionContextUsage | undefined, auto: AutoCompact | null): Fill | undefined {
   if (context?.tokens === undefined || !(context.window > 0)) return undefined
+  const used = `${(context.tokens / 1000).toFixed(1)}K`
+  const limit = auto?.isEnabled ? auto.threshold : null
+  if (limit !== null && limit > 0) {
+    const percent = Math.round((context.tokens / limit) * 100)
+    return {
+      label: 'auto-compact: ',
+      full: `${used} / ${size(limit)} (${percent}%)`,
+      short: `${used} (${percent}%)`,
+      color: percent >= 90 ? 'error' : percent >= 75 ? 'warning' : 'success',
+    }
+  }
   const percent = context.percent ?? Math.round((context.tokens / context.window) * 100)
-  const used = `${(context.tokens / 1000).toFixed(1)}k`
   return {
-    full: `${used} / ${windowSize(context.window)} (${percent}%)`,
+    label: 'context: ',
+    full: `${used} / ${size(context.window)} (${percent}%)`,
     short: `${used} (${percent}%)`,
     color: percent > 80 ? 'error' : percent >= 50 ? 'warning' : 'success',
   }
+}
+
+/** Reads whether auto-compact is on, and its limit, off the context breakdown. */
+async function learnAutoCompact($: EngineInterface): Promise<void> {
+  // `summary` estimates locally and sends no token-count requests.
+  const breakdown = (await $.session.usage({ breakdown: 'summary' })).context.breakdown
+  if (breakdown === undefined) return
+  const found: AutoCompact = {
+    isEnabled: breakdown.isAutoCompactEnabled,
+    threshold: breakdown.autoCompactThreshold ?? null,
+  }
+  await update($, autoCompact, known =>
+    known?.isEnabled === found.isEnabled && known.threshold === found.threshold ? known : found,
+  )
 }
 
 /**
@@ -80,13 +139,12 @@ function fill(context: SessionContextUsage | undefined): Fill | undefined {
  * drawn in, and the bar stays as many cells wide as it has blocks.
  */
 function blocks(count: number, isTerminal: boolean): string {
-  return isTerminal ? '\u25AE'.repeat(count) : Array(count).fill('\u2588').join(THIN_SPACE)
+  return isTerminal ? '▮'.repeat(count) : Array(count).fill('█').join(THIN_SPACE)
 }
 
-const THIN_SPACE = '\u2009'
+const THIN_SPACE = ' '
 
 const CACHE_LABEL = 'cache: '
-const CONTEXT_LABEL = 'context: '
 /** Cells between the line's parts. */
 const GAP = 2
 /** The terminal's `[ Compact ]`. */
@@ -145,8 +203,12 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     tick?.cancel()
     tick = $.clock.every(TICK, () => $.ui.invalidate('ui.render'))
-    return next(e)
+    const result = await next(e)
+    await learnAutoCompact($).catch(() => undefined)
+    return result
   })
+
+  // The fallback timer, for when the engine reports no `promptCache`.
 
   // A resumed session: pick up where its last response left the cache.
   on('classic.SessionStart', async ($, e, next) => {
@@ -180,38 +242,53 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
-  // The context's fill moved: draw the new figures.
+  // A response moved the cache or the context's fill: draw the new figures.
+  // The auto-compact limit follows the model, so it is read again with the fill.
   on('session.measure', async ($, e, next) => {
-    if (e.changed.includes('context')) $.ui.invalidate('ui.render')
+    // An older release names no `promptCache` unit.
+    const changed: readonly string[] = e.changed
+    if (changed.includes('context')) await learnAutoCompact($).catch(() => undefined)
+    if (changed.includes('context') || changed.includes('promptCache')) $.ui.invalidate('ui.render')
     return next(e)
   })
 
+  // Auto-compact switched on or off in /config.
+  on('config.set', { key: 'autoCompact' }, async ($, e, next) => {
+    const result = await next(e)
+    if (result.deny === undefined) await learnAutoCompact($).catch(() => undefined)
+    return result
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const at = await read($, touchedAt)
-    if (e.props.hasSurvey || at === null) {
+    const usage = await $.session.usage().catch(() => undefined)
+    const left = await remaining($, (usage as { promptCache?: PromptCache } | undefined)?.promptCache)
+    if (e.props.hasSurvey || left === undefined) {
       return next(e)
     }
 
-    const window = await read($, windowMin)
-    const leftMs = at + window * MINUTE - (await $.clock.now())
-    const { minutes, filled, cells, color } = gauge(leftMs, window)
+    const { minutes, filled, cells, color } = gauge(left.leftMs, left.window)
     const { Box, Button, Text } = $.ui.resolve(e)
     const isTerminal = e.surface === 'terminal'
     // The space between the last filled cell and the first empty one.
     const seam = !isTerminal && filled > 0 && filled < cells ? THIN_SPACE : ''
 
-    const usage = await $.session.usage().catch(() => undefined)
-    const context = fill(usage?.context)
+    const auto = await read($, autoCompact)
+    // The engine compacts by itself, so the button would only get in the way.
+    const hasCompact = auto?.isEnabled !== true
+    const context = fill(usage?.context, auto)
     // What the line has left for the context figures, beside the cache's part
     // and the button.
     const room =
-      e.props.bodyColumns - (CACHE_LABEL.length + `${minutes}m `.length + cells) - BUTTON_CELLS - 2 * GAP
+      e.props.bodyColumns -
+      (CACHE_LABEL.length + `${minutes}m `.length + cells) -
+      GAP -
+      (hasCompact ? BUTTON_CELLS + GAP : 0)
     const figures =
       context === undefined
         ? undefined
-        : CONTEXT_LABEL.length + context.full.length <= room
+        : context.label.length + context.full.length <= room
           ? context.full
-          : CONTEXT_LABEL.length + context.short.length <= room
+          : context.label.length + context.short.length <= room
             ? context.short
             : undefined
 
@@ -242,11 +319,11 @@ export const register: Register = on => {
         <Box gap={GAP}>
           {context !== undefined && figures !== undefined ? (
             <Box>
-              <Text dimColor>{CONTEXT_LABEL}</Text>
+              <Text dimColor>{context.label}</Text>
               <Text color={context.color}>{figures}</Text>
             </Box>
           ) : null}
-          <Button key="compact" label="Compact" onPress={compact} />
+          {hasCompact ? <Button key="compact" label="Compact" onPress={compact} /> : null}
         </Box>
       </Box>
     )
