@@ -6,17 +6,6 @@
   },
   "plugins": [
     {
-      "name": "opusplan",
-      "source": "./plugins/opusplan",
-      "description": "Opus while planning; asks before switching to Sonnet to execute. Works in the Desktop Code tab.",
-      "category": "models",
-      "tags": [
-        "mod",
-        "models",
-        "plan-mode"
-      ]
-    },
-    {
       "name": "cache-ttl",
       "source": "./plugins/cache-ttl",
       "description": "Shows the time left on the session's prompt cache and how full the context window is above the prompt, with a Compact button.",
