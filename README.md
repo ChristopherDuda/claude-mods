@@ -58,15 +58,6 @@ claude plugin install cache-ttl@claude-mods
 After the marketplace is added, every mod in it shows up in `/plugin` › **Discover** (terminal) and in the
 Desktop app under **+ › Plugins › Add plugin**.
 
-### Private repository
-
-If the repository is private, anyone you've given read access can install from it with the same commands.
-Claude Code clones with your existing git credentials and never prompts, so sign in first:
-
-```bash
-gh auth login
-```
-
 Start a new session after installing, or run `/reload-plugins` in an open terminal session.
 
 ---
